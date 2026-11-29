@@ -1109,6 +1109,15 @@ export function renderEdit(root, id) {
     if (e.target.closest('#mw-save')) {
       syncActive();
       const m = JSON.parse(JSON.stringify(model));
+      // mnmwiki에는 '자유 본문'(챕터 없이 바로 쓰는 칸)이 없음 → 글이 사라지지 않게 맨 앞 '본문' 챕터로 옮김
+      if (typeof m.free === 'string') {
+        if (R.plainText(m.free).trim() || /<(img|iframe|table|hr)\b/i.test(m.free)) {
+          const ch = R.newChapter('본문');
+          ch.body = m.free;
+          m.chapters = [ch, ...(m.chapters || [])];
+        }
+        delete m.free;
+      }
       // 사이트 저장소의 사진(oimg:)은 mnmwiki에서 열리도록 파일 안에 넣음
       toast('파일을 만드는 중… (사진도 함께 담아요)');
       const withImgs = await inlineData(m).catch(() => m);
