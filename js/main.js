@@ -568,6 +568,10 @@ function mount() {
       const site = store.quotaKind === 'site';
       modal({ title: site ? '사이트 저장 공간이 거의 찼어요' : '저장 공간이 가득 찼어요', body: `<p>${site ? 'O-note 전체 저장 공간이 거의 차서, 기본 할당량(1MB)을 넘긴 계정은 잠시 기록을 더 늘릴 수 없어요. 새로 쓴 내용이 아직 서버에 저장되지 않았어요.' : '계정의 기록 저장 공간(20MB)을 다 썼어요. 새로 쓴 내용이 아직 서버에 저장되지 않았어요.'}</p><p class="muted small">설정 → 저장 공간에서 사용량을 확인하고, 필요 없는 기록을 지우거나 백업 후 정리해 주세요. 정리하면 자동으로 다시 저장돼요.</p>`, actions: [{ label: '설정으로', cls: 'primary', value: () => { location.hash = '#/settings'; return true; } }] });
     }
+    if (kind === 'trpg') {
+      const q = store.trpgErr === 'quota';
+      modal({ title: q ? 'TRPG 공간이 가득 찼어요' : 'TRPG 이용 기간이 끝났어요', body: `<p>${q ? 'TRPG 전용 기록 공간(20MB)을 다 써서, 방금 쓴 TRPG 자료가 서버에 저장되지 않았어요. 필요 없는 로그나 자료를 지우면 다시 저장할 수 있어요.' : 'TRPG 이용권이 끝나 방금 쓴 TRPG 자료가 서버에 저장되지 않았어요. 코드를 다시 등록하면 자동으로 저장돼요.'}</p><p class="muted small">다른 기록(페어 폴더·메모 등)은 평소처럼 저장되고 있어요. 이 창을 닫기 전에 저장되지 않은 내용은 이 기기에만 남아 있어요.</p>`, actions: [{ label: q ? 'TRPG 탭으로' : '코드 등록하기', cls: 'primary', value: () => { location.hash = q ? '#/trpg' : '#/settings'; return true; } }] });
+    }
     if (kind === 'remote') {
       syncLook();
       syncFont();
@@ -588,6 +592,8 @@ function mount() {
   Notify.start();
   if (store.mode === 'cloud') {
     Community.refreshMailBadge();
+    // TRPG 이용권 상태를 받아 메뉴에 반영 (잠김 / 사용 중 / 기간 끝남)
+    Trpg.loadState().then(() => document.dispatchEvent(new Event('onote-nav'))).catch(() => {});
     Admin.adminStatus().then((st) => { const a = $('#nav-admin'); if (a && st.admin) a.hidden = false; }).catch(() => {});
     // 저장 공간 아끼기: 문서 속 큰 사진은 저장소로 옮기고, 안 쓰는 사진은 하루 한 번 정리
     setTimeout(() => { migrateInlineImages().then(() => cleanupImages()).catch(() => {}); }, 4000);

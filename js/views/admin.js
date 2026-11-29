@@ -14,6 +14,7 @@ const ERR = {
   code_format: '코드는 영문·숫자·하이픈(-) 6~32자로 정해주세요.',
   code_exists: '이미 있는 코드예요.',
   user_not_found: '그 아이디의 이용자를 찾지 못했어요.',
+  'function public.admin_trpg': 'TRPG 판매 기능의 DB 설정(migration_trpg.sql)이 아직 적용되지 않았어요.',
 };
 const errText = (e) => ERR[Object.keys(ERR).find((k) => (e?.message || '').includes(k))] || '처리하지 못했어요. 입력값을 확인해 주세요.';
 
@@ -32,12 +33,13 @@ export async function renderAdmin(root, q) {
   }
   if (!st.aal2) return mfaGate(root, q);
   const tab = q.get('tab') || 'home';
-  const tabs = [['home', 'layout-dashboard', '개요'], ['codes', 'key-round', '초대 코드'], ['mail', 'send', '우편 보내기'], ['sugg', 'message-square', '건의함']];
+  const tabs = [['home', 'layout-dashboard', '개요'], ['codes', 'key-round', '초대 코드'], ['trpg', 'dices', 'TRPG 판매 코드'], ['mail', 'send', '우편 보내기'], ['sugg', 'message-square', '건의함']];
   root.innerHTML = `${pageHead('shield-check', '운영자', '초대 코드 · 우편 · 건의를 관리해요. 이용자의 기록(문서·메모·사진)은 운영자도 볼 수 없어요.')}
     <div class="tabs">${tabs.map(([k, ic, n]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/admin?tab=${k}">${icon(ic, 16)} ${n}</a>`).join('')}</div>
     <div id="adm"></div>`;
   const box = root.querySelector('#adm');
   if (tab === 'codes') return codesTab(box);
+  if (tab === 'trpg') return trpgTab(box);
   if (tab === 'mail') return mailTab(box);
   if (tab === 'sugg') return suggTab(box, q);
   return homeTab(box);
@@ -166,6 +168,117 @@ async function codesTab(box) {
   list.addEventListener('change', async (e) => {
     const c = e.target.closest('[data-act]'); if (!c) return;
     const { error } = await sb().rpc('admin_code_update', { p_code: c.dataset.act, p_active: c.checked, p_max: null });
+    if (error) toast(errText(error), 'error'); else toast(c.checked ? '코드를 다시 쓸 수 있어요' : '코드 사용을 멈췄어요', 'ok');
+    load();
+  });
+  load();
+}
+
+// ---------- TRPG 판매 코드 ----------
+// 판매처(포스타입·투비컨티뉴드)에 올릴 코드를 만들고, 이용권을 직접 주거나 거둠
+const daysText = (d) => (d ? `${d}일` : '영구');
+async function trpgTab(box) {
+  box.innerHTML = `<div class="adm-stats" id="ts"></div>
+    <form class="card set" id="tc">
+      <h3>${icon('plus', 18)} 판매 코드 만들기</h3>
+      <div class="seg" id="tc-mode"><button type="button" class="on" data-m="batch">한 사람용 코드 여러 개</button><button type="button" data-m="shared">여러 명이 쓰는 코드 1개</button></div>
+      <div class="adm-form">
+        <label class="field" id="tc-n-f"><span>만들 개수 (최대 500)</span><input class="input" id="tc-n" type="number" min="1" max="500" value="10"></label>
+        <label class="field" id="tc-code-f" hidden><span>코드 (비우면 랜덤)</span><input class="input" id="tc-code" maxlength="32" placeholder="예: TRPG-DEC-2026" autocomplete="off"></label>
+        <label class="field" id="tc-max-f" hidden><span>쓸 수 있는 인원</span><input class="input" id="tc-max" type="number" min="1" max="100000" value="100"></label>
+        <label class="field"><span>이용 기간 (일, 비우면 영구)</span><input class="input" id="tc-days" type="number" min="1" max="3650" value="30"></label>
+        <label class="field"><span>코드 등록 기한 (선택)</span><input class="input" id="tc-exp" type="date"></label>
+        <label class="field"><span>메모 (운영자만 봄)</span><input class="input" id="tc-note" maxlength="200" placeholder="예: 포스타입 12월 판매분"></label>
+      </div>
+      <p class="muted small">한 사람용 코드는 한 번 쓰면 끝나요. 판매처가 구매자마다 다른 코드를 줄 수 없다면 '여러 명이 쓰는 코드'를 쓰고, 유출될 수 있으니 판매 기간마다 새 코드로 바꿔 주세요. 같은 계정은 같은 코드를 두 번 쓸 수 없어요.</p>
+      <div class="btn-row"><span class="grow"></span><button class="btn primary">${icon('key-round', 16)}<span>만들기</span></button></div>
+      <div id="tc-out"></div>
+    </form>
+    <form class="card set" id="tg">
+      <h3>${icon('user', 18)} 이용권 직접 주기 · 거두기</h3>
+      <div class="adm-form">
+        <label class="field"><span>이용자 아이디</span><input class="input" id="tg-u" maxlength="21" placeholder="@아이디" autocomplete="off"></label>
+        <label class="field"><span>늘릴 기간 (일, 비우면 영구)</span><input class="input" id="tg-d" type="number" min="1" max="3650" value="30"></label>
+      </div>
+      <p class="muted small">구매 확인 후 직접 열어줄 때, 오류 보상, 환불로 거둘 때 써요. 기간은 남은 기간 뒤에 더해져요.</p>
+      <div class="btn-row"><button type="button" class="btn ghost danger" id="tg-rm">${icon('user-x', 16)}<span>이용권 거두기</span></button><span class="grow"></span><button class="btn primary">${icon('gift', 16)}<span>주기</span></button></div>
+    </form>
+    <h2 class="sec-h">${icon('key-round', 18)} <span>판매 코드 목록</span></h2>
+    <div id="tl"></div>`;
+  let mode = 'batch';
+  const stats = async () => {
+    const { data: o, error } = await sb().rpc('admin_trpg_overview');
+    box.querySelector('#ts').innerHTML = error ? '' : `<div class="stat">${icon('dices', 18)}<b>${o.active}</b><span>이용 중</span></div>
+      <div class="stat">${icon('crown', 18)}<b>${o.permanent}</b><span>영구 이용권</span></div>
+      <div class="stat">${icon('clock', 18)}<b>${o.expired}</b><span>기간 끝남</span></div>
+      <div class="stat">${icon('key-round', 18)}<b>${o.redeemed_7d}</b><span>최근 7일 등록</span></div>
+      <div class="stat">${icon('tag', 18)}<b>${o.codes_left}</b><span>남은 코드 사용 횟수</span></div>`;
+  };
+  const list = box.querySelector('#tl');
+  const load = async () => {
+    stats();
+    const { data, error } = await sb().rpc('admin_trpg_codes');
+    if (error) { list.innerHTML = emptyState('lock', errText(error), ''); return; }
+    list.innerHTML = data.length ? `<div class="adm-table"><table><thead><tr><th>코드</th><th>기간</th><th>사용</th><th>등록 기한</th><th>메모</th><th>상태</th><th></th></tr></thead><tbody>
+      ${data.map((c) => `<tr class="${c.active ? '' : 'off'}"><td><code>${esc(c.code)}</code></td><td>${daysText(c.days)}</td><td>${c.used} / ${c.max}</td><td>${c.exp ? dateStr(c.exp) : '없음'}</td><td>${esc(c.note || '')}</td>
+        <td><label class="check sm"><input type="checkbox" data-act="${esc(c.code)}" ${c.active ? 'checked' : ''}><span>사용</span></label></td>
+        <td class="nowrap"><button class="icon-btn sm" data-copy="${esc(c.code)}" title="코드 복사" aria-label="코드 복사">${icon('copy', 14)}</button><button class="icon-btn sm" data-max="${esc(c.code)}" data-cur="${c.max}" title="인원 바꾸기" aria-label="인원 바꾸기">${icon('pencil', 14)}</button><button class="icon-btn sm danger" data-del="${esc(c.code)}" title="삭제" aria-label="삭제">${icon('trash', 14)}</button></td></tr>`).join('')}
+      </tbody></table></div>` : emptyState('key-round', '판매 코드가 없어요', '위에서 첫 판매 코드를 만들어 보세요.');
+  };
+  box.querySelector('#tc-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    mode = b.dataset.m; box.querySelectorAll('#tc-mode button').forEach((x) => x.classList.toggle('on', x === b));
+    box.querySelector('#tc-n-f').hidden = mode !== 'batch';
+    box.querySelector('#tc-code-f').hidden = mode === 'batch';
+    box.querySelector('#tc-max-f').hidden = mode === 'batch';
+  });
+  box.querySelector('#tc').onsubmit = async (e) => {
+    e.preventDefault();
+    const batch = mode === 'batch';
+    const { data, error } = await sb().rpc('admin_trpg_code_create', {
+      p_code: batch ? '' : box.querySelector('#tc-code').value.trim(), p_count: batch ? Math.min(500, Math.max(1, +box.querySelector('#tc-n').value || 1)) : 1,
+      p_max: batch ? 1 : Math.max(1, +box.querySelector('#tc-max').value || 1), p_days: +box.querySelector('#tc-days').value || null,
+      p_expires: endOfDay(box.querySelector('#tc-exp').value), p_note: box.querySelector('#tc-note').value.trim(),
+    });
+    if (error) return toast(errText(error), 'error');
+    const codes = data || [];
+    box.querySelector('#tc-out').innerHTML = `<label class="field"><span>만든 코드 ${codes.length}개 (한 줄에 하나)</span><textarea class="input code" rows="${Math.min(10, codes.length + 1)}" readonly>${esc(codes.join('\n'))}</textarea></label>`;
+    copy(codes.join('\n'), `코드 ${codes.length}개를 만들고 복사했어요`);
+    load();
+  };
+  box.querySelector('#tg').onsubmit = async (e) => {
+    e.preventDefault();
+    const u = box.querySelector('#tg-u').value.trim(); if (!u) return toast('이용자 아이디를 입력해 주세요', 'error');
+    const d = +box.querySelector('#tg-d').value || null;
+    if (!(await confirmBox(`@${u.replace(/^@/, '')}에게 TRPG 이용권 ${daysText(d)}을 줄까요?`, '주기'))) return;
+    const { data, error } = await sb().rpc('admin_trpg_grant', { p_username: u, p_days: d });
+    if (error) return toast(errText(error), 'error');
+    toast(`이용권을 줬어요 (${data.permanent ? '영구' : `${dateStr(data.until)}까지`})`, 'ok'); stats();
+  };
+  box.querySelector('#tg-rm').onclick = async () => {
+    const u = box.querySelector('#tg-u').value.trim(); if (!u) return toast('이용자 아이디를 입력해 주세요', 'error');
+    if (!(await confirmBox(`@${u.replace(/^@/, '')}의 TRPG 이용권을 거둘까요? 자료는 지워지지 않고 읽기만 가능해져요.`, '거두기', true))) return;
+    const { error } = await sb().rpc('admin_trpg_grant', { p_username: u, p_days: 0 });
+    if (error) return toast(errText(error), 'error');
+    toast('이용권을 거뒀어요', 'ok'); stats();
+  };
+  list.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.copy) return copy(b.dataset.copy, '코드를 복사했어요');
+    if (b.dataset.max) {
+      const v = prompt('쓸 수 있는 인원 (이미 쓴 인원보다 작게는 못 해요)', b.dataset.cur);
+      if (!v) return;
+      const { error } = await sb().rpc('admin_trpg_code_update', { p_code: b.dataset.max, p_active: null, p_max: Math.max(1, parseInt(v, 10) || 1) });
+      if (error) toast(errText(error), 'error'); return load();
+    }
+    if (b.dataset.del && await confirmBox(`코드 ${b.dataset.del}를 삭제할까요? 이미 등록한 사람의 이용권은 그대로예요.`, '삭제', true)) {
+      const { error } = await sb().rpc('admin_trpg_code_delete', { p_code: b.dataset.del });
+      if (error) toast(errText(error), 'error'); load();
+    }
+  });
+  list.addEventListener('change', async (e) => {
+    const c = e.target.closest('[data-act]'); if (!c) return;
+    const { error } = await sb().rpc('admin_trpg_code_update', { p_code: c.dataset.act, p_active: c.checked, p_max: null });
     if (error) toast(errText(error), 'error'); else toast(c.checked ? '코드를 다시 쓸 수 있어요' : '코드 사용을 멈췄어요', 'ok');
     load();
   });

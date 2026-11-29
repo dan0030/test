@@ -84,13 +84,15 @@ async function open(blob) {
 }
 
 // ---------------- 저장 ----------------
-async function upload(blob, enc = !!store.vault?.key) {
+// trpg: TRPG 탭 사진 → 파일 이름이 't-'로 시작하고, 기본 사진 공간과 따로 계산됨
+async function upload(blob, enc = !!store.vault?.key, trpg = false) {
   const body = enc ? await seal(blob) : blob;
   if (body.size > LIMITS.file) throw new Error('이미지가 너무 커요. 더 작은 이미지를 써주세요.');
-  const name = `${crypto.randomUUID()}.${enc ? 'bin' : blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+  const name = `${trpg ? 't-' : ''}${crypto.randomUUID()}.${enc ? 'bin' : blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
   const path = `${uid()}/${name}`;
   const { error } = await store.sb.storage.from(BUCKET).upload(path, body, { contentType: body.type, cacheControl: '31536000', upsert: false });
   if (error) {
+    if (trpg && /row-level security|policy|quota|exceed/i.test(error.message)) throw new Error('TRPG 이용권이 끝났거나 TRPG 사진 공간을 다 썼어요. TRPG 탭에서 남은 공간과 이용 기간을 확인해 주세요.');
     if (/row-level security|policy|quota|exceed/i.test(error.message)) throw new Error(`사진 저장 공간(${Math.round(LIMITS.user / 1048576)}MB)을 다 썼거나, 사이트 전체 사진 공간이 거의 찼어요. 설정 → 저장 공간에서 확인해 주세요.`);
     throw new Error(`이미지를 올리지 못했어요: ${error.message}`);
   }
@@ -102,10 +104,10 @@ async function upload(blob, enc = !!store.vault?.key) {
 }
 
 /** 파일 → 문서에 넣을 이미지 값 (클라우드: oimg 참조 / 체험 모드: data URL) */
-export async function saveImage(file, kind = 'content') {
+export async function saveImage(file, kind = 'content', { trpg = false } = {}) {
   const blob = await encode(file, kind);
   if (!cloud()) return toDataURL(blob);
-  return upload(blob);
+  return upload(blob, !!store.vault?.key, trpg);
 }
 
 // ---------------- 불러오기 ----------------
@@ -217,7 +219,7 @@ export async function migrateInlineImages({ quiet = true } = {}) {
         let out = s;
         for (const du of found) {
           if (!done.has(du)) {
-            try { done.set(du, await upload(await encode(await fromDataURL(du), 'content'))); moved++; } catch (e) { done.set(du, null); if (!quiet) toast(e.message, 'error'); }
+            try { done.set(du, await upload(await encode(await fromDataURL(du), 'content'), !!store.vault?.key, it.type.startsWith('trpg-'))); moved++; } catch (e) { done.set(du, null); if (!quiet) toast(e.message, 'error'); }
           }
           const ref = done.get(du);
           if (!ref) continue;
@@ -267,7 +269,7 @@ export async function reencryptImages(wantEnc = !!store.vault?.key) {
     if (isEnc === wantEnc) continue;
     try {
       const plain = isEnc ? await open(await (async () => { const r = await cache.getImg(ref); if (r) return r; const { data } = await store.sb.storage.from(BUCKET).download(ref.slice(5)); return data; })()) : await refBlob(ref);
-      map.set(ref, await upload(plain, wantEnc));
+      map.set(ref, await upload(plain, wantEnc, /\/t-[^/]+$/.test(ref)));
     } catch (e) { console.warn('reencrypt fail', ref, e); }
   }
   if (!map.size) return 0;

@@ -1,15 +1,17 @@
-// TRPG 탭 (유료 기능 · 미리보기)
+// TRPG 탭 (유료 기능)
 // - 페어 폴더와 별개로 TRPG 자료만 모아두는 곳: 시나리오 모음 / TRPG 자료 모음 / 플레이 로그 모음
 // - 포스타입·투비컨티뉴드에서 산 코드를 입력하면 열림. 설정에서 메뉴에 안 보이게 숨길 수 있음
-// - 저장 공간은 기본 공간(1인당 할당량)과 따로 계산 (TRPG 전용 공간)
-// ※ 미리보기 버전: 체험 모드에서만 보이고, 코드는 미리보기 코드로만 열림 (서버 검증은 정식 버전에서)
-import { store, all, get, create, update, remove, settings, updateSettings } from '../store.js';
+// - 저장 공간은 기본 공간(1인당 할당량)과 따로 계산 (TRPG 전용 공간, 서버에서 강제)
+// - 코드 확인·이용 기간은 서버 함수(redeem_trpg_code · my_trpg)가 처리. 화면은 표시만 함
+// - 체험 모드에서는 미리보기 코드로 열어볼 수 있음 (이 브라우저에만 저장)
+import { store, all, get, create, update, remove, settings, updateSettings, retryTrpg } from '../store.js';
 import { icon, esc, emptyState, modal, toast, confirmBox, pickFile, imgAttrs, bgAttrs, fmtDate, sanitize } from '../ui.js';
 import { saveImage } from '../images.js';
 import { pageHead } from '../common.js';
+import { CONFIG } from '../config.js';
 
 export const PREVIEW_CODE = 'TRPG-PREVIEW-2026';
-export const TRPG_SPACE = 50 * 1024 * 1024; // TRPG 전용 공간 (기본 공간과 별도)
+const LOCAL_LIMITS = { db: 20 * 1024 * 1024, img: 200 * 1024 * 1024 }; // 서버 한도(onote_limits)와 같게
 const T = { scn: 'trpg-scn', res: 'trpg-res', log: 'trpg-log' };
 export const isTrpgType = (t) => typeof t === 'string' && t.startsWith('trpg-');
 const RULES = ['CoC 7판', 'CoC 6판', '인세인', '에모크로아', '마다미스', '네크로니카', '더블크로스', '기타'];
@@ -21,33 +23,69 @@ const RES_KINDS = [
 ];
 
 // ---------------- 이용 상태 ----------------
-// 미리보기는 체험 모드에서만 (실제 계정·서버에는 아무것도 바뀌지 않음)
-export const available = () => store.mode === 'local';
+const cloud = () => store.mode === 'cloud';
+let srv = null; // 서버의 내 이용권 · 사용량 (my_trpg)
+export async function loadState() {
+  if (!cloud()) return null;
+  const { data, error } = await store.sb.rpc('my_trpg');
+  srv = error ? { active: false, licensed: false, error: true } : data;
+  return srv;
+}
+export const available = () => true;
 export function trpgState() {
   const t = settings().data.trpg || {};
-  return { unlocked: !!t.unlocked, hidden: !!t.hidden, at: t.at || '' };
+  if (!cloud()) return { unlocked: !!t.unlocked, hidden: !!t.hidden, at: t.at || '', expired: false, until: null, permanent: false, preview: true };
+  const s = srv || {};
+  return { unlocked: !!s.active, hidden: !!t.hidden, at: s.since || '', expired: !!s.licensed && !s.active, until: s.until || null, permanent: !!s.active && !s.until, preview: false };
+}
+// 기간이 끝나 읽기만 되는 상태
+const readOnly = () => cloud() && !trpgState().unlocked;
+function guardWrite() {
+  if (!readOnly()) return true;
+  toast('이용 기간이 끝나 새로 쓰거나 고칠 수 없어요. 코드를 다시 등록하면 이어서 쓸 수 있어요.', 'error');
+  return false;
 }
 const navChanged = () => document.dispatchEvent(new Event('onote-nav'));
 export function setHidden(on) { updateSettings((d) => { d.trpg = { ...(d.trpg || {}), hidden: !!on }; }); navChanged(); }
-// 코드 등록: 정식 버전에서는 서버 함수(redeem_trpg_code)가 코드 확인 + 계정에 이용권 기록
+
+const REDEEM_ERR = {
+  code_invalid: '올바르지 않거나, 사용 기한이 지났거나, 이미 다 쓰인 코드예요.',
+  code_used_by_me: '이 계정에서 이미 등록한 코드예요.',
+  already_permanent: '이미 영구 이용권이 있어요. 코드를 더 등록하지 않아도 돼요.',
+  too_many: '잘못된 코드를 너무 많이 입력했어요. 1시간 뒤에 다시 시도해 주세요.',
+};
+const untilText = (u) => (u ? `${new Date(u).toLocaleDateString('ko-KR')}까지` : '영구');
 export async function redeem(raw) {
   const code = String(raw || '').toUpperCase().replace(/\s+/g, '');
   if (!code) { toast('코드를 입력해주세요', 'error'); return false; }
-  if (code !== PREVIEW_CODE) { toast('올바르지 않거나 이미 사용된 코드예요', 'error'); return false; }
-  updateSettings((d) => { d.trpg = { ...(d.trpg || {}), unlocked: true, hidden: false, at: new Date().toISOString() }; });
+  if (!cloud()) {
+    if (code !== PREVIEW_CODE) { toast('체험 모드에서는 미리보기 코드만 쓸 수 있어요. 산 코드는 로그인한 뒤 등록해 주세요.', 'error'); return false; }
+    updateSettings((d) => { d.trpg = { ...(d.trpg || {}), unlocked: true, hidden: false, at: new Date().toISOString() }; });
+    navChanged();
+    toast('TRPG 탭이 열렸어요! (미리보기)', 'ok');
+    return true;
+  }
+  const { data, error } = await store.sb.rpc('redeem_trpg_code', { p_code: code });
+  if (error) {
+    const k = Object.keys(REDEEM_ERR).find((x) => `${error.message}`.includes(x));
+    toast(k ? REDEEM_ERR[k] : '코드를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.', 'error');
+    return false;
+  }
+  await loadState();
+  updateSettings((d) => { d.trpg = { ...(d.trpg || {}), hidden: false }; });
+  retryTrpg();
   navChanged();
-  toast('TRPG 탭이 열렸어요!', 'ok');
+  toast(`TRPG 탭이 열렸어요! 이용 기간: ${untilText(data?.until)}`, 'ok');
   return true;
 }
 export function lockAgain() { updateSettings((d) => { d.trpg = { ...(d.trpg || {}), unlocked: false }; }); navChanged(); }
 
 // 메뉴 항목 (main.js 좌측 메뉴에서 사용)
 export function navGroup() {
-  if (!available()) return null;
   const st = trpgState();
   if (st.hidden) return null;
-  if (!st.unlocked) return { h: '#/trpg', ic: 'dices', n: 'TRPG', d: '유료 · 코드로 열기', lock: true };
-  return { key: 'trpg', h: '#/trpg', ic: 'dices', n: 'TRPG', d: '시나리오 · 자료 · 플레이 로그', kids: [
+  if (!st.unlocked && !st.expired) return { h: '#/trpg', ic: 'dices', n: 'TRPG', d: '유료 · 코드로 열기', lock: true };
+  return { key: 'trpg', h: '#/trpg', ic: 'dices', n: 'TRPG', d: st.expired ? '이용 기간 끝남 · 읽기만 가능' : '시나리오 · 자료 · 플레이 로그', kids: [
     ['#/trpg/scenarios', 'book-marked', '시나리오 모음', ''],
     ['#/trpg/res', 'archive', 'TRPG 자료 모음', ''],
     ['#/trpg/logs', 'message-circle', '플레이 로그', ''],
@@ -57,9 +95,16 @@ export function navGroup() {
 // ---------------- 공통 ----------------
 const items = (t) => all(t);
 const bytes = (it) => new Blob([JSON.stringify(it.data)]).size;
-export function usedBytes() { return [...items(T.scn), ...items(T.res), ...items(T.log)].reduce((s, it) => s + bytes(it), 0); }
+const localBytes = () => [...items(T.scn), ...items(T.res), ...items(T.log)].reduce((s, it) => s + bytes(it), 0);
+// { db, dbLimit, img, imgLimit } — 로그인 계정은 서버 값(압축 후 실제 크기), 체험 모드는 대략 값
+function usage() {
+  if (cloud() && srv && !srv.error) return { db: +srv.db_bytes || 0, dbLimit: +srv.db_limit || LOCAL_LIMITS.db, img: +srv.img_bytes || 0, imgLimit: +srv.img_limit || LOCAL_LIMITS.img };
+  return { db: localBytes(), dbLimit: LOCAL_LIMITS.db, img: 0, imgLimit: LOCAL_LIMITS.img };
+}
+const usedText = () => { const u = usage(); return `기록 ${size(u.db)} / ${mb(u.dbLimit)}MB${cloud() ? ` · 사진 ${size(u.img)} / ${mb(u.imgLimit)}MB` : ''}`; };
 const mb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0);
-const size = (b) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))}KB` : `${mb(b)}MB`);
+const size = (b) => (b < 1048576 ? `${Math.max(b ? 1 : 0, Math.round(b / 1024))}KB` : `${mb(b)}MB`);
+const trpgImage = (f, kind) => saveImage(f, kind, { trpg: true });
 const httpUrl = (raw) => {
   let s = String(raw || '').trim(); if (!s) return '';
   if (!/^[a-z][\w+.-]*:/i.test(s)) s = `https://${s}`;
@@ -92,13 +137,16 @@ async function sha(s) {
 const unlockedLogs = new Set(); // 이번에 비밀번호를 푼 로그 (새로고침하면 다시 잠김)
 
 function shell(root, tab, right = '') {
-  const used = usedBytes();
-  const pct = Math.min(100, (used / TRPG_SPACE) * 100);
+  const u = usage();
+  const pct = Math.min(100, Math.max(u.db / u.dbLimit, cloud() ? u.img / u.imgLimit : 0) * 100);
+  const st = trpgState();
+  root.classList.toggle('trpg-ro', readOnly());
   root.innerHTML = `
     ${pageHead('dices', 'TRPG', '페어 폴더와 따로, TRPG 시나리오·자료·플레이 로그만 모아두는 곳이에요.', right)}
+    ${st.expired ? `<div class="warn-box trpg-exp">${icon('clock', 15)} 이용 기간이 끝났어요. 자료는 그대로 보관돼 있고 읽거나 지울 수는 있어요. <a href="#/settings">설정</a>에서 코드를 다시 등록하면 이어서 쓸 수 있어요.</div>` : ''}
     <div class="trpg-space" title="TRPG 자료는 기본 저장 공간과 따로 계산돼요">
-      ${icon('hard-drive', 15)}<span>TRPG 전용 공간 <b>${size(used)}</b> / ${mb(TRPG_SPACE)}MB</span>
-      <i class="bar"><i style="width:${pct.toFixed(1)}%"></i></i><span class="muted small">기본 저장 공간과 따로 계산돼요</span>
+      ${icon('hard-drive', 15)}<span>TRPG 전용 공간 <b>${usedText()}</b></span>
+      <i class="bar"><i style="width:${pct.toFixed(1)}%"></i></i><span class="muted small">기본 저장 공간과 따로 계산돼요${st.unlocked && !st.preview ? ` · 이용 기간 ${untilText(st.until)}` : ''}${st.preview ? ' · 체험 모드(이 브라우저에만 저장)' : ''}</span>
     </div>
     <div class="tabs">
       <a class="tab ${tab === 'scenarios' ? 'on' : ''}" href="#/trpg/scenarios">${icon('book-marked', 16)} 시나리오 모음 <span class="muted">${items(T.scn).length || ''}</span></a>
@@ -110,12 +158,11 @@ function shell(root, tab, right = '') {
 }
 
 // ---------------- 진입 ----------------
-export function renderTrpg(root, parts, q) {
-  if (!available()) {
-    root.innerHTML = emptyState('dices', 'TRPG 탭은 준비 중이에요', '지금은 체험 모드에서 미리보기로만 볼 수 있어요.');
-    return;
-  }
-  if (!trpgState().unlocked) return renderLocked(root);
+export async function renderTrpg(root, parts, q) {
+  root.classList.remove('trpg-ro');
+  if (cloud() && !srv) { root.innerHTML = '<div class="center-box"><div class="spinner"></div></div>'; await loadState(); if (!location.hash.startsWith('#/trpg')) return; }
+  const st = trpgState();
+  if (!st.unlocked && !st.expired) return renderLocked(root);
   const sub = parts[1] || 'scenarios';
   if (sub === 'log') return renderLog(root, parts[2]);
   if (sub === 'series') return renderSeries(root, decodeURIComponent(parts[2] || ''));
@@ -125,55 +172,59 @@ export function renderTrpg(root, parts, q) {
 }
 
 // ---------------- 잠금 화면 (코드 입력) ----------------
+const shops = () => (CONFIG.TRPG_SHOP || []).filter((s) => httpUrl(s.url));
 function renderLocked(root) {
+  const sh = shops();
   root.innerHTML = `
     <section class="trpg-lock card">
       <div class="tl-badge">${icon('dices', 34)}</div>
       <span class="chip warn">${icon('lock', 12)} 유료 기능</span>
       <h1>TRPG 탭</h1>
       <p class="muted">페어 폴더와 따로, TRPG 시나리오·세션 자료·플레이 로그를 한곳에 정리해요.</p>
+      ${CONFIG.TRPG_PRICE ? `<p class="tl-price">${icon('tag', 15)} ${esc(CONFIG.TRPG_PRICE)}</p>` : ''}
       <div class="tl-feats">
         <div>${icon('book-marked', 22)}<b>시나리오 모음</b><span>가고 싶은 시나리오 링크를 썸네일·룰·인원·장르·플레이타임 태그와 함께 모아요. 플레이 횟수와 로그 바로가기도 보여요.</span></div>
         <div>${icon('archive', 22)}<b>TRPG 자료 모음</b><span>롤20 텍스트 꾸밈 CSS, 코코포리아 스탠딩, 맵시트, 시나리오별 핸드아웃을 정리해요.</span></div>
         <div>${icon('message-circle', 22)}<b>플레이 로그</b><span>롤20·코코포리아에서 뽑은 로그 파일을 그대로 올려요. 룰별 분류, 시리즈로 이어 보기, 비공개·비밀번호, 후기까지.</span></div>
       </div>
+      <p class="muted small">${icon('hard-drive', 13)} TRPG 자료는 기본 저장 공간과 따로, 기록 ${mb(LOCAL_LIMITS.db)}MB · 사진 ${mb(LOCAL_LIMITS.img)}MB를 더 쓸 수 있어요.</p>
       <div class="tl-code">
         <label class="lbl" for="tc">구매한 코드 입력</label>
-        <div class="tl-row"><input class="input code-in" id="tc" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"><button class="btn primary" id="tc-go">${icon('key-round', 16)}<span>열기</span></button></div>
-        <p class="tip-box">${icon('flask-conical', 16)}<span><b>미리보기용 코드:</b> <code>${PREVIEW_CODE}</code> (정식 버전에서는 포스타입·투비컨티뉴드에서 산 코드만 통해요)</span></p>
+        <div class="tl-row"><input class="input code-in" id="tc" placeholder="TRPG-XXXXXXXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"><button class="btn primary" id="tc-go">${icon('key-round', 16)}<span>열기</span></button></div>
+        ${cloud() ? '<p class="muted small">코드는 지금 로그인한 계정에 등록돼요. 기간형 코드를 이어서 등록하면 남은 기간 뒤에 더해져요.</p>'
+    : `<p class="tip-box">${icon('flask-conical', 16)}<span><b>체험 모드</b>에서는 미리보기 코드 <code>${PREVIEW_CODE}</code>로 둘러볼 수 있어요. 산 코드는 로그인한 뒤 등록해 주세요.</span></p>`}
       </div>
-      <div class="btn-row center-row">
-        <button class="btn ghost" data-buy="포스타입">${icon('link', 16)}<span>포스타입에서 코드 사기</span></button>
-        <button class="btn ghost" data-buy="투비컨티뉴드">${icon('link', 16)}<span>투비컨티뉴드에서 코드 사기</span></button>
-      </div>
+      ${sh.length ? `<div class="btn-row center-row">${sh.map((s) => `<a class="btn ghost" href="${esc(httpUrl(s.url))}" target="_blank" rel="noopener noreferrer">${icon('link', 16)}<span>${esc(s.name)}에서 코드 사기</span></a>`).join('')}</div>` : '<p class="muted small">코드 판매 페이지는 곧 열려요.</p>'}
       <p class="muted small">필요 없으면 <a href="#/settings">설정</a>에서 메뉴의 TRPG 탭을 숨길 수 있어요.</p>
     </section>`;
-  const go = async () => { if (await redeem(root.querySelector('#tc').value)) location.hash = '#/trpg/scenarios'; };
+  const go = async () => { const b = root.querySelector('#tc-go'); b.disabled = true; const ok = await redeem(root.querySelector('#tc').value); b.disabled = false; if (ok) location.hash = '#/trpg/scenarios'; };
   root.querySelector('#tc-go').onclick = go;
   root.querySelector('#tc').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) go(); });
-  root.querySelectorAll('[data-buy]').forEach((b) => (b.onclick = () => toast(`미리보기라 ${b.dataset.buy} 판매 링크는 아직 없어요`)));
 }
 
 // 설정 화면 카드
 export function settingsCardHTML() {
-  if (!available()) return '';
   const st = trpgState();
+  const status = st.unlocked
+    ? `<span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">${st.preview ? '체험 모드 미리보기' : `이용 기간 ${untilText(st.until)}`} · TRPG 전용 공간 ${usedText()}</span>`
+    : st.expired ? `<span class="chip warn">${icon('clock', 12)} 이용 기간 끝남</span> <span class="muted small">${st.until ? `${new Date(st.until).toLocaleDateString('ko-KR')}에 끝났어요. ` : ''}자료는 그대로 있어요.</span>`
+      : `<span class="chip">${icon('lock', 12)} 잠김</span>`;
   return `<section class="card set" id="trpg-set">
-    <h3>${icon('dices', 18)} TRPG 탭 <span class="chip warn">미리보기</span></h3>
-    <p class="muted small">시나리오·TRPG 자료·플레이 로그를 따로 모으는 유료 탭이에요. 포스타입·투비컨티뉴드에서 산 코드로 열어요. TRPG 자료는 기본 저장 공간과 따로 <b>${mb(TRPG_SPACE)}MB</b>가 주어져요.</p>
-    ${st.unlocked
-    ? `<p><span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">${st.at ? `${fmtDate(st.at)} 등록 · ` : ''}TRPG 전용 공간 ${size(usedBytes())} 사용</span></p>`
-    : `<div class="tl-row"><input class="input code-in" id="ts-code" placeholder="구매한 코드 입력" autocomplete="off" maxlength="40"><button class="btn primary" id="ts-go">${icon('key-round', 16)}<span>등록</span></button></div>
-       <p class="muted small">미리보기 코드: <code>${PREVIEW_CODE}</code></p>`}
+    <h3>${icon('dices', 18)} TRPG 탭 <span class="chip warn">유료</span></h3>
+    <p class="muted small">시나리오·TRPG 자료·플레이 로그를 따로 모으는 유료 탭이에요. 포스타입·투비컨티뉴드에서 산 코드로 열어요. TRPG 자료는 기본 저장 공간과 따로 기록 <b>${mb(LOCAL_LIMITS.db)}MB</b> · 사진 <b>${mb(LOCAL_LIMITS.img)}MB</b>를 써요.</p>
+    <p>${status}</p>
+    ${st.unlocked && st.permanent ? '' : `<div class="tl-row"><input class="input code-in" id="ts-code" placeholder="${st.unlocked ? '기간을 늘리는 코드 입력' : '구매한 코드 입력'}" autocomplete="off" maxlength="40"><button class="btn primary" id="ts-go">${icon('key-round', 16)}<span>등록</span></button></div>`}
+    ${st.preview && !st.unlocked ? `<p class="muted small">체험 모드 미리보기 코드: <code>${PREVIEW_CODE}</code></p>` : ''}
     <label class="check"><input type="checkbox" id="ts-show" ${st.hidden ? '' : 'checked'}><span>메뉴에 TRPG 탭 보이기 <span class="muted small">(끄면 메뉴에서 사라지고, 기존 기능만 깔끔하게 쓸 수 있어요. 자료는 지워지지 않아요.)</span></span></label>
-    ${st.unlocked ? `<div class="btn-row"><button class="btn ghost sm" id="ts-relock">${icon('lock', 15)}<span>잠금 화면 다시 보기 (미리보기용)</span></button></div>` : ''}
+    ${st.unlocked && st.preview ? `<div class="btn-row"><button class="btn ghost sm" id="ts-relock">${icon('lock', 15)}<span>잠금 화면 다시 보기 (미리보기)</span></button></div>` : ''}
   </section>`;
 }
 export function bindSettingsCard(root, rerender) {
   const box = root.querySelector('#trpg-set'); if (!box) return;
+  if (cloud() && !srv) loadState().then(() => { if (root.isConnected && location.hash.startsWith('#/settings')) rerender(); });
   box.querySelector('#ts-show').onchange = (e) => { setHidden(!e.target.checked); toast(e.target.checked ? '메뉴에 TRPG 탭을 보여줘요' : '메뉴에서 TRPG 탭을 숨겼어요', 'ok'); };
   const go = box.querySelector('#ts-go');
-  if (go) go.onclick = async () => { if (await redeem(box.querySelector('#ts-code').value)) rerender(); };
+  if (go) go.onclick = async () => { go.disabled = true; const ok = await redeem(box.querySelector('#ts-code').value); go.disabled = false; if (ok) rerender(); };
   const rl = box.querySelector('#ts-relock');
   if (rl) rl.onclick = () => { lockAgain(); rerender(); };
 }
@@ -219,7 +270,7 @@ function renderScenarios(root, q) {
   const qs = (k, v) => { const p = new URLSearchParams(q); v ? p.set(k, v) : p.delete(k); return `#/trpg/scenarios?${p}`; };
   body.innerHTML = `
     <div class="toolbar-row">
-      <button class="btn primary" id="scn-add">${icon('plus', 16)}<span>시나리오 추가</span></button>
+      <button class="btn primary w" id="scn-add">${icon('plus', 16)}<span>시나리오 추가</span></button>
       <div class="seg">${[['all', '전체'], ['wish', '가고 싶어요'], ['played', '플레이함']].map(([k, n]) => `<a class="seg-a ${st === k ? 'on' : ''}" href="${qs('st', k === 'all' ? '' : k)}">${n}</a>`).join('')}</div>
       <span class="grow"></span>
       <form class="mini-search" id="scn-s">${icon('search', 15)}<input name="q" placeholder="제목·라이터·태그" value="${esc(q.get('q') || '')}"></form>
@@ -237,6 +288,7 @@ function renderScenarios(root, q) {
 }
 
 async function editScenario(it) {
+  if (!guardWrite()) return false;
   const d = it?.data || { status: 'wish' };
   let thumb = d.thumb || '';
   const res = await modal({
@@ -279,7 +331,7 @@ async function editScenario(it) {
     ],
     onOpen: (w) => {
       const prev = () => { const p = w.querySelector('#sc-tp'); p.outerHTML = `<div class="thumb ${thumb ? '' : 'ph'}" id="sc-tp" ${thumb ? bgAttrs(thumb) : ''}>${thumb ? '' : icon('image', 26)}</div>`; };
-      w.querySelector('#sc-up').onclick = async () => { const f = await pickFile('image/*'); if (!f) return; try { thumb = await saveImage(f, 'cover'); prev(); } catch (e) { toast(e.message, 'error'); } };
+      w.querySelector('#sc-up').onclick = async () => { const f = await pickFile('image/*'); if (!f) return; try { thumb = await trpgImage(f, 'cover'); prev(); } catch (e) { toast(e.message, 'error'); } };
       w.querySelector('#sc-iu').onclick = async () => {
         const u = await modal({ title: '이미지 주소', body: '<input class="input" id="iu" placeholder="https://…">', actions: [{ label: '확인', cls: 'primary', value: (x) => httpUrl(x.querySelector('#iu').value) || false }] });
         if (u) { thumb = u.replace(/^http:/, 'https:'); prev(); }
@@ -307,7 +359,7 @@ function renderRes(root, q) {
   const meta = RES_KINDS.find((x) => x[0] === kind);
   body.innerHTML = `
     <div class="res-kinds">${kinds.map(([k, ic, n, c]) => `<a class="res-k ${k === kind ? 'on' : ''}" href="#/trpg/res?k=${k}">${icon(ic, 18)}<b>${n}</b><span>${c}</span></a>`).join('')}</div>
-    <div class="toolbar-row"><button class="btn primary" id="res-add">${icon('plus', 16)}<span>${kind === 'stand' ? '스탠딩 올리기 (여러 장)' : kind === 'map' ? '맵시트 올리기 (여러 장)' : `${meta[2]} 추가`}</span></button><span class="muted small">${esc(meta[3])}</span></div>
+    <div class="toolbar-row"><button class="btn primary w" id="res-add">${icon('plus', 16)}<span>${kind === 'stand' ? '스탠딩 올리기 (여러 장)' : kind === 'map' ? '맵시트 올리기 (여러 장)' : `${meta[2]} 추가`}</span></button><span class="muted small">${esc(meta[3])}</span></div>
     <div id="res-list"></div>`;
   const box = body.querySelector('#res-list');
   const redraw = () => renderRes(root, q);
@@ -367,6 +419,7 @@ function handoutGroups(list, cat) {
 }
 
 async function editRes(it, kind) {
+  if (!guardWrite()) return false;
   const d = it?.data || { kind };
   const k = d.kind || kind;
   let image = d.image || '';
@@ -404,7 +457,7 @@ async function editRes(it, kind) {
     onOpen: (w) => {
       const prev = () => { w.querySelector('#rs-ip').outerHTML = `<div class="thumb ${image ? '' : 'ph'}" id="rs-ip" ${image ? bgAttrs(image) : ''}>${image ? '' : icon('image', 24)}</div>`; };
       const up = w.querySelector('#rs-up');
-      if (up) up.onclick = async () => { const f = await pickFile('image/*'); if (!f) return; try { image = await saveImage(f, k === 'stand' ? 'profile' : 'content'); prev(); } catch (e) { toast(e.message, 'error'); } };
+      if (up) up.onclick = async () => { const f = await pickFile('image/*'); if (!f) return; try { image = await trpgImage(f, k === 'stand' ? 'profile' : 'content'); prev(); } catch (e) { toast(e.message, 'error'); } };
       const clr = w.querySelector('#rs-clr');
       if (clr) clr.onclick = () => { image = ''; prev(); };
     },
@@ -418,6 +471,7 @@ async function editRes(it, kind) {
 
 // 스탠딩·맵시트: 여러 장을 한 번에 (파일 이름이 표정/맵 이름이 됨)
 async function addStands() {
+  if (!guardWrite()) return false;
   const files = await pickFiles('image/*');
   if (!files.length) return false;
   const name = await modal({ title: `스탠딩 ${files.length}장 올리기`, body: `<label class="lbl" for="sn">캐릭터 이름</label><input class="input" id="sn" list="snl" maxlength="40">${datalist('snl', items(T.res).filter((r) => r.data.kind === 'stand').map((r) => r.data.char))}<p class="muted small">파일 이름이 표정 이름이 돼요 (예: 웃음.png → 웃음). 배경이 투명한 PNG도 그대로 보여요.</p>`, actions: [{ label: '올리기', cls: 'primary', icon: 'upload', value: (w) => w.querySelector('#sn').value.trim() || (toast('캐릭터 이름을 입력해주세요', 'error'), false) }] });
@@ -425,13 +479,14 @@ async function addStands() {
   return bulk(files, (f, image) => create(T.res, { kind: 'stand', char: name, title: f.name.replace(/\.[^.]+$/, ''), image }), 'profile');
 }
 async function addMaps() {
+  if (!guardWrite()) return false;
   const files = await pickFiles('image/*');
   if (!files.length) return false;
   return bulk(files, (f, image) => create(T.res, { kind: 'map', title: f.name.replace(/\.[^.]+$/, ''), image, scenario: '' }), 'content');
 }
 async function bulk(files, make, kind) {
   let ok = 0;
-  for (const f of files) { try { make(f, await saveImage(f, kind)); ok++; } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); } }
+  for (const f of files) { try { make(f, await trpgImage(f, kind)); ok++; } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); } }
   if (ok) toast(`${ok}장 올렸어요`, 'ok');
   return ok > 0;
 }
@@ -538,8 +593,8 @@ function renderLogs(root, q) {
   } else inner = `<div class="log-grid">${list.map(logCard).join('')}</div>`;
   body.innerHTML = `
     <div class="toolbar-row">
-      <button class="btn primary" id="lg-up">${icon('file-up', 16)}<span>로그 파일 올리기</span></button>
-      <button class="btn ghost" id="lg-new">${icon('plus', 16)}<span>직접 쓰기</span></button>
+      <button class="btn primary w" id="lg-up">${icon('file-up', 16)}<span>로그 파일 올리기</span></button>
+      <button class="btn ghost w" id="lg-new">${icon('plus', 16)}<span>직접 쓰기</span></button>
       <span class="grow"></span>
       <div class="seg"><a class="seg-a ${view === 'list' ? 'on' : ''}" href="${qs('v', '')}">${icon('list', 14)} 전체</a><a class="seg-a ${view === 'series' ? 'on' : ''}" href="${qs('v', 'series')}">${icon('layers', 14)} 시리즈별</a></div>
     </div>
@@ -565,6 +620,7 @@ function renderLogs(root, q) {
 
 // 로그 정보 입력 창 (새로 올릴 때 / 수정할 때)
 async function editLog(it, seed = {}) {
+  if (!guardWrite()) return null;
   const d = it ? it.data : seed;
   const sp = speakers(d.msgs || []);
   const scns = items(T.scn);
@@ -691,7 +747,7 @@ async function renderLog(root, id) {
       <header class="log-head">
         <div class="lc-top">${d.rule ? `<span class="chip">${icon('dices', 11)} ${esc(d.rule)}</span>` : ''}${d.series?.name ? `<a class="chip ser" href="#/trpg/series/${encodeURIComponent(d.series.name)}">${icon('layers', 11)} ${esc(d.series.name)} ${d.series.no ? `${esc(d.series.no)}화` : ''}</a>` : ''}${d.private && !d.pwHash ? `<span class="chip">${icon('eye-off', 11)} 비공개</span>` : ''}${d.pwHash ? `<span class="chip warn">${icon('lock', 11)} 비밀번호</span>` : ''}${d.source ? `<span class="chip ghost">${SRC[d.source]} 로그</span>` : ''}</div>
         <h1>${esc(d.title)}</h1>
-        <div class="btn-row"><button class="btn ghost sm" id="lg-e">${icon('pencil', 14)}<span>정보 수정</span></button><button class="btn ghost sm danger" id="lg-x">${icon('trash', 14)}</button></div>
+        <div class="btn-row"><button class="btn ghost sm w" id="lg-e">${icon('pencil', 14)}<span>정보 수정</span></button><button class="btn ghost sm danger" id="lg-x">${icon('trash', 14)}</button></div>
       </header>
       ${logMetaHTML(d)}
       ${ser.length > 1 ? `<nav class="ser-nav">${idx > 0 ? `<a class="btn ghost sm" href="#/trpg/log/${ser[idx - 1].id}">${icon('chevron-left', 14)} ${esc(ser[idx - 1].data.series.no || '')}화</a>` : '<span></span>'}<a class="muted small" href="#/trpg/series/${encodeURIComponent(d.series.name)}">${icon('layers', 13)} ${esc(d.series.name)} · ${idx + 1}/${ser.length} · 이어서 보기</a>${idx < ser.length - 1 ? `<a class="btn ghost sm" href="#/trpg/log/${ser[idx + 1].id}">${esc(ser[idx + 1].data.series.no || '')}화 ${icon('chevron-right', 14)}</a>` : '<span></span>'}</nav>` : ''}
@@ -699,7 +755,7 @@ async function renderLog(root, id) {
       <section class="log-view card">${(d.msgs || []).length ? msgsHTML(d.msgs, tab) : '<p class="muted center">로그 내용이 없어요. 로그 파일을 올리면 여기에 보여요.</p>'}</section>
       <section class="card log-review">
         <h3>${icon('pen-line', 16)} 후기</h3>
-        <textarea class="input" id="lg-rv" rows="4" placeholder="세션 후기, 기억에 남는 장면, 다음에 하고 싶은 것…">${esc(d.review || '')}</textarea>
+        <textarea class="input" id="lg-rv" rows="4" ${readOnly() ? 'readonly' : ''} placeholder="세션 후기, 기억에 남는 장면, 다음에 하고 싶은 것…">${esc(d.review || '')}</textarea>
         <p class="muted small">${icon('save', 12)} 입력하는 대로 저장돼요.</p>
       </section>`;
     root.querySelector('#lg-e').onclick = async () => { if (await editLog(l)) renderLog(root, id); };
@@ -734,7 +790,7 @@ async function renderSeries(root, name) {
 }
 
 // ================= 예시 데이터 (미리보기용) =================
-const sampleBtn = () => `<button class="btn ghost" data-sample>${icon('sparkles', 16)} 예시 데이터로 채워보기</button>`;
+const sampleBtn = () => (cloud() ? '' : `<button class="btn ghost" data-sample>${icon('sparkles', 16)} 예시 데이터로 채워보기</button>`);
 function bindSample(root, after) {
   root.querySelector('[data-sample]')?.addEventListener('click', async () => { await seedSamples(); toast('예시 시나리오·자료·로그를 넣었어요', 'ok'); after(); });
 }
