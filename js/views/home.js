@@ -9,7 +9,7 @@ import { todayPomos } from '../pomodoro.js';
 import { emailNoticeHTML, bindEmailActions, isUnconfirmed, refreshUser } from '../email.js';
 
 export function renderHome(root) {
-  const recent = all().filter((i) => i.type !== 'folder').slice(0, 6);
+  const recent = all().filter((i) => i.type !== 'folder' && !i.type.startsWith('trpg-')).slice(0, 6);
   const pinned = all('memo').filter((m) => m.data.pinned).slice(0, 4);
   const folders = all('folder').slice(0, 8);
   const hour = new Date().getHours();
@@ -30,7 +30,7 @@ export function renderHome(root) {
       <div class="today">
         <div>${icon('pen-line', 18)}<b>${todayWritten().toLocaleString()}</b><span>오늘 쓴 글자</span></div>
         <div>${icon('timer', 18)}<b>${todayPomos()}</b><span>오늘 집중</span></div>
-        <div>${icon('files', 18)}<b>${all().filter((i) => i.type !== 'folder').length}</b><span>전체 기록</span></div>
+        <div>${icon('files', 18)}<b>${all().filter((i) => i.type !== 'folder' && !i.type.startsWith('trpg-')).length}</b><span>전체 기록</span></div>
       </div>
     </section>
     ${emailNoticeHTML()}

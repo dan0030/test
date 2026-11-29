@@ -20,6 +20,7 @@ import * as Settings from './views/settings.js';
 import * as Privacy from './views/privacy.js';
 import * as Community from './views/community.js';
 import * as Admin from './views/admin.js';
+import * as Trpg from './views/trpg.js';
 
 const app = document.getElementById('app');
 let sb = null;
@@ -458,9 +459,12 @@ const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return nu
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* noop */ } };
 const closedGroups = () => { try { return JSON.parse(lsGet(NAV_CLOSED_KEY) || '[]'); } catch { return []; } };
 const navLink = (h, ic, n, d, kid = false) => `<a href="${h}" data-nav="${h}" title="${esc(d ? `${n} · ${d}` : n)}"${kid ? ' class="kid"' : ''}><span class="n-ic">${icon(ic, kid ? 17 : 20)}</span><span class="n-t"><b>${n}</b>${d && !kid ? `<small>${d}</small>` : ''}</span></a>`;
+// TRPG(유료) 메뉴: 코드를 등록하면 하위 메뉴가 생기고, 설정에서 숨길 수 있음
+const navList = () => { const t = Trpg.navGroup(); return t ? [...NAV.slice(0, 2), t, ...NAV.slice(2)] : NAV; };
 function navHtml() {
   const closed = closedGroups();
-  return NAV.map((g) => {
+  return navList().map((g) => {
+    if (g.lock) return navLink(g.h, g.ic, g.n, g.d).replace('</a>', `<span class="nlock">${icon('lock', 13)}</span></a>`);
     if (!g.kids) return navLink(g.h, g.ic, g.n, g.d);
     const isClosed = closed.includes(g.key);
     return `<div class="grp${isClosed ? ' closed' : ''}" data-grp="${g.key}">
@@ -538,6 +542,7 @@ function mount() {
     lsSet(NAV_CLOSED_KEY, JSON.stringify([...set]));
   });
   side.addEventListener('click', (e) => { if (e.target.closest('a')) closeSide(); });
+  document.addEventListener('onote-nav', () => { const n = side.querySelector('.nav'); if (n) n.innerHTML = navHtml(); route(); });
   $('#gs').onsubmit = (e) => { e.preventDefault(); const q = e.target.q.value.trim(); if (q) location.hash = `#/search?q=${encodeURIComponent(q)}`; };
   $('#newbtn').onclick = newMenu;
   installHelp();
@@ -654,6 +659,7 @@ function route() {
       case 'p': r = Plot.renderView(view, parts[1], q); break;
       case 'memo': r = Memo.renderMemos(view, q); break;
       case 'tools': r = Tools.renderTools(view, q); break;
+      case 'trpg': r = Trpg.renderTrpg(view, parts, q); break;
       case 'bookmarks': r = Home.renderBookmarks(view); break;
       case 'search': r = Home.renderSearch(view, q); break;
       case 'settings': r = Settings.renderSettings(view, { signOut, setTheme, setLook, setFont, rememberLogin, setRememberLogin, editProfile: async () => { const v = await profileDialog({ current: store.profile }); if (v) { store.profile = v; location.reload(); } } }); break;
