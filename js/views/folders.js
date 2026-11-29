@@ -122,7 +122,8 @@ function renderPairtle(body, f, rerender) {
   const camBtn = (attr, label) => `<button type="button" class="pt-cam" ${attr} title="${label}" aria-label="${label}">${icon('camera', 14)}</button>`;
   const face = (doc, name, j) => {
     const src = faceImg(d, name, doc);
-    return `<div class="pt-face"><div class="pt-pic">${src ? `<img ${imgAttrs(src)} alt="">` : `<span class="pt-ph">${icon('user', 26)}</span>`}${mem.length ? camBtn(`data-face="${j}"`, `${name} 사진 바꾸기`) : ''}</div><b>${esc(name)}</b>${doc ? `<a class="link small" href="#/w/${doc.id}">${icon('contact', 12)} 프로필</a>` : ''}</div>`;
+    const intro = mem.length ? `<div class="pt-intro" contenteditable="true" data-intro="${j}" data-ph="소개 · 캐치프레이즈" aria-label="${esc(name)} 소개 · 캐치프레이즈">${esc((d.intros || {})[name] || '')}</div>` : '';
+    return `<div class="pt-face"><div class="pt-pic">${src ? `<img ${imgAttrs(src)} alt="">` : `<span class="pt-ph">${icon('user', 26)}</span>`}${mem.length ? camBtn(`data-face="${j}"`, `${name} 사진 바꾸기`) : ''}</div><b>${esc(name)}</b>${intro}${doc ? `<a class="link small" href="#/w/${doc.id}">${icon('contact', 12)} 프로필</a>` : ''}</div>`;
   };
   const pairPic = (style = '') => (d.pairImage ? `<img class="f-ico pt-pairimg" ${imgAttrs(d.pairImage)} alt="" ${style ? `style="${style}"` : ''}>` : folderIcon(d, '💞', style));
   const center = `<div class="pt-x"><div class="pt-pic">${pairPic()}${camBtn('data-pairimg', '페어 대표 이미지 바꾸기')}</div></div>`;
@@ -167,6 +168,15 @@ function renderPairtle(body, f, rerender) {
     if (act === 'upload') { const ref = await pickPhoto(); if (ref) update(f.id, (dd) => ({ ...dd, faces: { ...(dd.faces || {}), [name]: ref } })); }
     if (act) rerender();
   });
+  // 캐릭터별 소개·캐치프레이즈: 이 폴더에만 저장 (멤버 이름 기준)
+  body.querySelector('.pt-head').addEventListener('input', (e) => {
+    const c = e.target.closest('[data-intro]'); if (!c) return;
+    const name = cols[+c.dataset.intro]; const v = c.innerText.trim().slice(0, 200);
+    update(f.id, (dd) => { const intros = { ...(dd.intros || {}) }; if (v) intros[name] = v; else delete intros[name]; return { ...dd, intros }; }, { silent: true });
+  });
+  body.querySelector('.pt-head').addEventListener('keydown', (e) => {
+    if (e.target.closest('[data-intro]') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.blur(); }
+  });
   body.querySelector('.pt-rows').addEventListener('input', (e) => {
     const c = e.target.closest('.pt-cell,.pt-label'); const row = e.target.closest('.pt-row'); if (!c || !row) return;
     const r = rows[+row.dataset.i];
@@ -196,7 +206,8 @@ function renderPairtle(body, f, rerender) {
     const img = (j) => { const src = faceImg(d, cols[j], docs[j]); return src ? `<img ${imgAttrs(src)} alt="" style="width:${n >= 4 ? 72 : 96}px;height:${n >= 4 ? 72 : 96}px;object-fit:cover;border-radius:50%;margin:0 auto .5em;display:block;">` : ''; };
     const td = (v, extra = '') => `<td style="padding:.7em;text-align:center;border-top:1px solid ${c};word-break:keep-all;${extra}">${esc(v)}</td>`;
     const lab = (v) => td(v, `font-weight:700;font-size:.85em;background:${c}33;`);
-    const faceTd = (j) => `<td style="text-align:center;padding:1em .5em;vertical-align:bottom;">${img(j)}<b style="font-size:1.05em">${esc(cols[j])}</b></td>`;
+    const introOf = (j) => (mem.length ? (d.intros || {})[cols[j]] || '' : '');
+    const faceTd = (j) => `<td style="text-align:center;padding:1em .5em;vertical-align:bottom;">${img(j)}<b style="font-size:1.05em">${esc(cols[j])}</b>${introOf(j) ? `<div style="margin-top:.35em;font-size:.85em;opacity:.8;font-style:italic;white-space:pre-wrap;word-break:keep-all;">“${esc(introOf(j))}”</div>` : ''}</td>`;
     const iconTd = `<td style="text-align:center;font-size:1.6em;width:${classic ? '22%' : '18%'};">${pairPic(d.pairImage ? 'width:72px;height:72px;object-fit:cover;border-radius:16px;' : 'width:44px;height:44px;object-fit:cover;border-radius:12px;')}</td>`;
     const headRow = classic ? `${faceTd(0)}${iconTd}${faceTd(1)}` : `${iconTd}${cols.map((_, j) => faceTd(j)).join('')}`;
     const html = `<table style="width:100%;border-collapse:collapse;table-layout:fixed;"><tr>${headRow}</tr>
