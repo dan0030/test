@@ -866,6 +866,11 @@
     var cats     = renderCategories(model, ctx);
     var notices  = renderNotices(model, ctx);
     var profile  = renderProfile(model, ctx);
+    /* 자유 본문: 챕터 제목·번호 없이 바로 쓰는 칸 (백지 문서·일반 소개 양식) */
+    var free = typeof model.free === 'string'
+      ? '<div class="nw-body nw-free"' + (ctx.editable ? ' contenteditable="true" data-free="1"' : '') +
+        ' style="outline:0;min-height:' + (ctx.editable ? '12em' : '0') + ';padding:0;margin:0;line-height:' + LH + ';">' + ctx.pipe(model.free) + '</div>'
+      : '';
     var chapters = renderChapters(model.chapters || [], '', 1, ctx);
     var toc      = renderToc(ctx);
     var fnList   = renderFootnoteList(ctx);
@@ -874,7 +879,7 @@
       ? '<div class="nw-top" style="' + S.top + '">' + toc + profile + '</div>'
       : '';
 
-    var html = titleHtml + cats + notices + top +
+    var html = titleHtml + cats + notices + top + free +
                '<div class="nw-chapters" style="line-height:' + LH + ';">' + chapters + '</div>' + fnList;
 
     html = '<div class="nw-content" style="box-sizing:border-box;width:100%;padding:38px 4% 56px;line-height:' + LH + ';">' + html + '</div>';

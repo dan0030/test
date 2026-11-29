@@ -798,6 +798,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .nw-edit-doc [data-pf="subtitle"]:empty::before { content: '영문 이름 · 부제'; }
 .nw-edit-doc[data-wtype="world"] [data-pf="title"]:empty::before { content: '이름'; }
 .nw-edit-doc[data-wtype="world"] [data-pf="subtitle"]:empty::before { content: '부제'; }
+.nw-edit-doc .nw-free { position: relative; }
+.nw-edit-doc .nw-free:has(> p:only-child > br:only-child)::before, .nw-edit-doc .nw-free:empty::before { content: '여기에 자유롭게 써 보세요'; position: absolute; left: 0; top: 0; color: var(--sub); opacity: .6; pointer-events: none; }
 /* 폴더 커스텀 아이콘 */
 .f-ico { width: 1.25em; height: 1.25em; object-fit: cover; border-radius: 28%; vertical-align: -0.25em; display: inline-block; }
 .fc-emoji .f-ico { width: 36px; height: 36px; border-radius: 10px; }
