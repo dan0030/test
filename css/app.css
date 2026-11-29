@@ -281,6 +281,9 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .pt-scroll { overflow-x: auto; padding-bottom: 4px; }
 .pairtle.multi .pt-x { align-self: center; }
 .pt-face b { overflow-wrap: anywhere; word-break: keep-all; }
+.pt-intro { max-width: 100%; min-width: 7em; min-height: 1.6em; padding: 2px 8px; border-radius: 8px; font-size: 13px; font-style: italic; color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; outline: none; cursor: text; }
+.pt-intro:hover { background: var(--surface-2); }
+.pt-intro:focus { background: var(--accent-2); color: var(--text); font-style: normal; }
 .pt-cell, .pt-label { overflow-wrap: anywhere; }
 .mem-list { display: grid; gap: 6px; margin-bottom: 8px; }
 .mem-row { display: flex; gap: 4px; align-items: center; }
@@ -708,6 +711,11 @@ button.fchip { cursor: pointer; }
 .tpl-card span { color: var(--sub); font-size: 13px; }
 .tpl-card .tpl-ops { display: flex; gap: 2px; flex: none; }
 .tpl-mode { display: grid; gap: 8px; margin-top: 12px; }
+.tpl-h { margin: 10px 2px 0; font-size: 12px; font-weight: 700; color: var(--sub); letter-spacing: .02em; }
+.tpl-card.tpl-make { border-style: dashed; }
+.tpl-draft { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-2); color: var(--text); font-size: 14px; }
+.tpl-draft > svg { flex: none; color: var(--accent-ink); }
+.tpl-draft > span { flex: 1; min-width: 200px; }
 
 /* 위키 문서 (mnmwiki 엔진) */
 .wiki-bar { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px; }
@@ -788,6 +796,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .seg button, .btn, .tab, .fchip, .chip, .type-tag { white-space: nowrap; }
 .nw-edit-doc [data-pf="title"]:empty::before { content: '캐릭터 이름'; }
 .nw-edit-doc [data-pf="subtitle"]:empty::before { content: '영문 이름 · 부제'; }
+.nw-edit-doc[data-wtype="world"] [data-pf="title"]:empty::before { content: '이름'; }
+.nw-edit-doc[data-wtype="world"] [data-pf="subtitle"]:empty::before { content: '부제'; }
 /* 폴더 커스텀 아이콘 */
 .f-ico { width: 1.25em; height: 1.25em; object-fit: cover; border-radius: 28%; vertical-align: -0.25em; display: inline-block; }
 .fc-emoji .f-ico { width: 36px; height: 36px; border-radius: 10px; }

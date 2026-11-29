@@ -91,7 +91,10 @@ function readMembers(w, d) {
     const old = rowVals(r, Math.max(oldN, 2));
     return { label: r.label || '', v: rows.map((m) => (m.orig === '' ? '' : old[+m.orig] || '')) };
   });
-  return { members: rows.map((m) => m.name), pair: null, pairtle };
+  // 이름·순서를 바꿔도 페어틀 소개·캐치프레이즈가 따라가게
+  const oldNames = membersOf(d); const intros = {};
+  rows.forEach((m) => { const v = m.orig === '' ? '' : (d.intros || {})[oldNames[+m.orig]]; if (v) intros[m.name] = v; });
+  return { members: rows.map((m) => m.name), pair: null, pairtle, intros };
 }
 
 export async function newFolderDialog(existing) {
