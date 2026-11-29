@@ -330,7 +330,10 @@ export function exportAll() {
 
 export function importAll(json, { replace = false } = {}) {
   if (!json || !Array.isArray(json.items)) throw new Error('올바른 O-note 백업 파일이 아니에요.');
-  const valid = ['folder', 'character', 'world', 'story', 'plot', 'memo', 'idea', 'settings', 'trpg-scn', 'trpg-res', 'trpg-log'];
+  // TRPG(미리보기)는 체험 모드에서만 저장됨 — 계정(서버)은 이 종류를 받지 않아서,
+  // 섞어 보내면 같은 묶음의 다른 기록까지 저장이 막히므로 계정으로 불러올 때는 건너뜀
+  const valid = ['folder', 'character', 'world', 'story', 'plot', 'memo', 'idea', 'settings',
+    ...(store.mode === 'cloud' ? [] : ['trpg-scn', 'trpg-res', 'trpg-log'])];
   if (replace) [...store.items.keys()].forEach((id) => { store.items.delete(id); store.deleted.add(id); });
   let n = 0;
   for (const it of json.items) {
