@@ -75,20 +75,33 @@ function wikiModel(type, title = '') {
   return m;
 }
 
-// 빈 페이지: 프로필 표 없이 본문 한 칸만 — 새 문서의 기본
+// 백지: 목차·챕터·프로필 표 없이 제목과 자유 본문만 — 새 문서의 기본
+const EMPTY_FREE = '<p><br></p>';
 function blankModel(type, title = '') {
-  const R = N();
-  const m = R.defaults('plain');
+  const m = N().defaults('plain');
   m.title = esc(title);
   m.theme.accent = '#7b6cf6';
   m.profile = { enabled: false, title: '', subtitle: '', image: '', imageCaption: '', groups: [] };
-  m.chapters = [R.newChapter('개요')];
+  m.chapters = [];
+  m.free = EMPTY_FREE;
   return m;
 }
+const freeText = (m) => (typeof m.free === 'string' ? N().plainText(m.free).trim() : '');
+// 아직 아무것도 안 쓴 백지인지 (양식 고르기 안내를 띄울지)
+const isBlank = (m) => !freeText(m) && !(m.chapters || []).length && !(m.type === 'profile' && m.profile?.enabled !== false) && !(m.notices || []).length;
+
+// 일반(비위키) 양식용 자유 본문 조각
+const fLine = (k) => `<p><b>${k}</b> : </p>`;
+const fHead = (t) => `<p><br></p><p><b><span style="font-size:18px">${t}</span></b></p>`;
+const fGap = '<p><br></p>';
 
 // 기본 제공 양식: 프로필 표 묶음 [[종류, 제목, [항목…]]…]과 챕터 [제목 | [제목, [하위…]]]
 const BUILTIN = {
   character: [
+    { id: 'b:intro', icon: 'contact', name: '일반 캐릭터 소개', desc: '위키 틀 없이 한 줄 소개, 기본 정보, 성격·외모를 자유롭게',
+      free: `<blockquote><p>한 줄 소개나 캐치프레이즈</p></blockquote>${fHead('기본 정보')}${['이름', '나이', '생일', '키', '좋아하는 것', '싫어하는 것'].map(fLine).join('')}${fHead('성격')}${fGap}${fHead('외모')}${fGap}${fHead('이야기')}${fGap}` },
+    { id: 'b:qna', icon: 'message-circle', name: '문답형 소개', desc: '질문에 캐릭터가 직접 답하는 형식 (위키 틀 없음)',
+      free: ['자기소개를 해 주세요', '좋아하는 것과 싫어하는 것은?', '하루를 어떻게 보내나요?', '소중한 사람이 있나요?', '마지막으로 한마디!'].map((q) => `<p><b>Q. ${q}</b></p><p>A. </p>${fGap}`).join('') },
     { id: 'b:wiki', icon: 'book-open', name: '위키 형식', desc: '나무위키처럼 프로필 표 + 개요·특징·작중 행적·여담', wiki: true },
     { id: 'b:simple', icon: 'id-card', name: '간단 프로필', desc: '이름·나이·생일 같은 기본 정보와 짧은 소개',
       groups: [['plain', '', ['이름', '나이', '성별', '생일', '키', '좋아하는 것', '싫어하는 것']]],
@@ -96,11 +109,10 @@ const BUILTIN = {
     { id: 'b:oc', icon: 'sparkles', name: '자캐(OC) 상세 프로필', desc: '기본 정보·외형·취향 묶음과 배경 스토리·인간관계·대사',
       groups: [['head', '기본 정보', ['이름', '영문 이름', '나이', '생일', '성별', '키 / 몸무게', '소속']], ['head', '외형', ['머리색', '눈색', '이미지 컬러', '특징']], ['fold', '취향', ['좋아하는 것', '싫어하는 것', '취미', '특기']]],
       chapters: ['개요', ['특징', ['외모', '성격']], '배경 스토리', '인간관계', '대사', '여담'] },
-    { id: 'b:qna', icon: 'message-circle', name: '문답형 프로필', desc: '짧은 기본 정보 + 질문에 캐릭터가 직접 답하는 형식',
-      groups: [['plain', '', ['이름', '나이', '한마디']]],
-      chapters: ['Q. 자기소개를 해 주세요', 'Q. 좋아하는 것과 싫어하는 것은?', 'Q. 하루를 어떻게 보내나요?', 'Q. 소중한 사람이 있나요?', 'Q. 마지막으로 한마디!'] },
   ],
   world: [
+    { id: 'b:note', icon: 'notebook-pen', name: '일반 설정 노트', desc: '위키 틀 없이 개요·특징·메모를 자유롭게',
+      free: `${fLine('한 줄 요약')}${fHead('개요')}${fGap}${fHead('특징')}${fGap}${fHead('메모')}${fGap}` },
     { id: 'b:wiki', icon: 'book-open', name: '위키 형식', desc: '개요·상세·여담 챕터로 된 기본 위키 문서', wiki: true },
     { id: 'b:place', icon: 'map-pin', name: '지역 · 장소', desc: '위치·기후·인구 표와 역사·지리·문화',
       groups: [['plain', '', ['위치', '기후', '인구', '다스리는 곳', '주요 장소']]],
@@ -121,6 +133,8 @@ function builtinModel(type, b, title = '') {
   if (b.wiki) return wikiModel(type, title);
   const R = N();
   const m = blankModel(type, title);
+  if (b.free) { m.free = b.free; return m; }
+  delete m.free;
   const ch = (c) => (Array.isArray(c) ? Object.assign(R.newChapter(c[0]), { children: c[1].map(ch) }) : R.newChapter(c));
   m.chapters = b.chapters.map(ch);
   if (b.groups) {
@@ -175,6 +189,7 @@ function syncMeta(d, m) {
   d.color = m.theme?.accent || '';
   const parts = [];
   if (pfOn) (m.profile.groups || []).forEach((g) => { parts.push(R.plainText(g.title || '')); (g.rows || []).forEach((r) => parts.push(`${R.plainText(r.label || '')} ${R.plainText(r.value || '')}`)); });
+  if (typeof m.free === 'string') parts.push(R.plainText(m.free));
   walk(m.chapters, (c) => parts.push(R.plainText(c.title || ''), R.plainText(c.body || '')));
   (m.notices || []).forEach((n) => parts.push(R.plainText(n.text || '')));
   // 검색용 본문은 저장하지 않고(용량 절약) 필요할 때 계산 — 예전 형식의 필드는 정리
@@ -283,7 +298,7 @@ function downloadMnmwiki(model, name) {
   download(`${safe}.mnmwiki.json`, JSON.stringify({ app: 'mnmwiki', v: 1, name, model, updated: Date.now() }), 'application/json');
 }
 
-// 새 문서: 기본은 빈 페이지. tpl을 주면 그 양식으로 (기본 제공 양식 또는 저장한 양식)
+// 새 문서: 기본은 백지. tpl을 주면 그 양식으로 (기본 제공 양식 또는 저장한 양식)
 export async function newWiki(type, folderId, title = '', tpl = null) {
   let m; let category = '';
   if (!tpl) m = blankModel(type, title);
@@ -313,7 +328,7 @@ async function makeTemplate(type, folderId) {
   const base = await modal({
     title: '새 양식 만들기',
     body: `<p class="muted small">${icon('info', 13)} 어떤 틀에서 시작할까요? 프로필 항목·챕터·디자인을 마음대로 꾸민 뒤 <b>양식으로 저장</b>을 누르면 다음부터 새 문서를 만들 때 고를 수 있어요.</p>
-      <div class="tpl-list"><button class="tpl-card" data-b="blank">${icon('file', 20)}<div><b>빈 페이지</b><span>아무것도 없는 상태에서 직접 만들어요.</span></div></button>
+      <div class="tpl-list"><button class="tpl-card" data-b="blank">${icon('file', 20)}<div><b>백지</b><span>아무것도 없는 상태에서 직접 만들어요.</span></div></button>
       ${builtinsOf(type).map((b) => `<button class="tpl-card" data-b="${b.id}">${icon(b.icon, 20)}<div><b>${esc(b.name)}</b><span>${esc(b.desc)}</span></div></button>`).join('')}</div>`,
     onOpen: (w, close) => w.querySelector('.tpl-list').addEventListener('click', (e) => { const b = e.target.closest('[data-b]'); if (b) close(b.dataset.b); }),
   });
@@ -395,11 +410,11 @@ async function copyMenu(it) {
 }
 
 // 새 문서를 만들 때 양식 고르기 (manage: 목록 화면의 '양식 관리' — 고르기 대신 이름 바꾸기·삭제만)
-export function pickTemplate(type, { manage = false } = {}) {
+export function pickTemplate(type, { manage = false, apply = false } = {}) {
   const label = TYPES[type].label;
   const draw = (w) => {
     const list = templatesOf(type);
-    w.querySelector('.tpl-list').innerHTML = `${manage ? '' : `<button class="tpl-card" data-pick="blank">${icon('file', 20)}<div><b>빈 페이지</b><span>아무 틀 없이 새로 시작해요.</span></div></button>
+    w.querySelector('.tpl-list').innerHTML = `${manage ? '' : `${apply ? '' : `<button class="tpl-card" data-pick="blank">${icon('file', 20)}<div><b>백지</b><span>목차·챕터 없이 제목과 본문만 있는 빈 문서로 시작해요.</span></div></button>`}
       <h4 class="tpl-h">기본 양식</h4>
       ${builtinsOf(type).map((b) => `<button class="tpl-card" data-pick="${b.id}">${icon(b.icon, 20)}<div><b>${esc(b.name)}</b><span>${esc(b.desc)}</span></div></button>`).join('')}
       <h4 class="tpl-h">내 양식</h4>
@@ -410,7 +425,7 @@ export function pickTemplate(type, { manage = false } = {}) {
       ${manage ? '' : `<button class="tpl-card tpl-make" data-pick="make">${icon('plus', 20)}<div><b>새 양식 만들기</b><span>항목·챕터·디자인을 직접 꾸며 나만의 양식을 만들어요.</span></div></button>`}`;
   };
   return modal({
-    title: manage ? `${label} 양식 관리` : `양식으로 새 ${label} 문서`,
+    title: manage ? `${label} 양식 관리` : apply ? '양식 고르기' : `양식으로 새 ${label} 문서`,
     body: `${manage ? `<p class="muted small">${icon('info', 13)} 문서 보기 화면의 <b>복사·양식</b> 버튼에서 지금 문서를 양식으로 저장할 수 있어요.</p>` : `<p class="muted small">어떤 양식으로 시작할까요? 내 양식은 연필·휴지통 버튼으로 이름을 바꾸거나 지울 수 있어요.</p>`}<div class="tpl-list"></div>`,
     onOpen: (w, close) => {
       draw(w);
@@ -455,12 +470,12 @@ export function renderList(root, type, q) {
   else if (cat) items = items.filter((i) => i.data.category === cat);
   const cats = catsOf(type);
   const base = `#/list/${type}`;
-  const add = `<div class="btn-row"><button class="btn ghost" id="mw-import" title="mnmwiki(위키 문서 메이커)에서 저장한 문서 파일·코드 불러오기">${icon('file-up', 18)}<span>mnmwiki<span class="hide-m"> 문서</span> 불러오기</span></button><button class="btn ghost" id="tpl-new" title="위키 형식·프로필 양식으로 새 문서 만들기, 내 양식 만들기·관리">${icon('layout-template', 18)}<span>양식<span class="hide-m">으로 만들기</span></span></button><button class="btn primary" id="new" title="빈 페이지로 새 문서 만들기">${icon('plus', 18)} 새 ${t.label} 문서</button></div>`;
+  const add = `<div class="btn-row"><button class="btn ghost" id="mw-import" title="mnmwiki(위키 문서 메이커)에서 저장한 문서 파일·코드 불러오기">${icon('file-up', 18)}<span>mnmwiki<span class="hide-m"> 문서</span> 불러오기</span></button><button class="btn ghost" id="tpl-new" title="위키 형식·일반 소개 등 양식으로 새 문서 만들기, 내 양식 만들기·관리">${icon('layout-template', 18)}<span>양식<span class="hide-m">으로 만들기</span></span></button><button class="btn primary" id="new" title="목차·챕터 없는 백지로 새 문서 만들기">${icon('plus', 18)} 새 ${t.label} 문서</button></div>`;
   root.innerHTML = `
     ${pageHead(t.icon, t.label, type === 'character' ? '나무위키처럼 정리하는 캐릭터 프로필. 프로필 표, 접히는 목차·챕터, 각주, 인용구를 지원하고 티스토리에 그대로 붙여넣을 수 있어요.' : '지역·세력·용어 등 세계관 설정을 위키 문서로 모아요. 분류는 직접 만들 수 있어요.', add, 'wiki')}
     ${folderFilter(f)}
     <div class="filter-row">${icon('shapes', 15)}<a class="fchip ${!cat ? 'on' : ''}" href="${base}${f ? `?f=${f}` : ''}">모든 분류</a>${cats.map((c) => `<a class="fchip ${cat === c ? 'on' : ''}" href="${base}?c=${encodeURIComponent(c)}${f ? `&f=${f}` : ''}">${esc(c)}</a>`).join('')}<a class="fchip ${cat === '__none' ? 'on' : ''}" href="${base}?c=__none">미분류</a><button class="fchip add" id="cat-manage">${icon('settings-2', 14)} 분류 관리</button></div>
-    ${items.length ? `<div class="grid">${items.map((i) => itemCard(i, { showType: false })).join('')}</div>` : emptyState(t.icon, `아직 ${t.label} 문서가 없어요`, type === 'character' ? '최애의 프로필부터 정리해볼까요?' : '세계관의 첫 설정을 적어보세요.', `<button class="btn primary" id="new2">${icon('plus', 18)} 빈 페이지로 시작</button><button class="btn ghost" id="tpl-new2">${icon('layout-template', 18)} 양식으로 시작</button>`)}`;
+    ${items.length ? `<div class="grid">${items.map((i) => itemCard(i, { showType: false })).join('')}</div>` : emptyState(t.icon, `아직 ${t.label} 문서가 없어요`, type === 'character' ? '최애의 프로필부터 정리해볼까요?' : '세계관의 첫 설정을 적어보세요.', `<button class="btn primary" id="new2">${icon('plus', 18)} 백지로 시작</button><button class="btn ghost" id="tpl-new2">${icon('layout-template', 18)} 양식으로 시작</button>`)}`;
   root.querySelectorAll('#new,#new2').forEach((b) => (b.onclick = () => newWiki(type, f)));
   root.querySelector('#mw-import').onclick = () => importMnmwiki(type, f);
   root.querySelectorAll('#tpl-new,#tpl-new2').forEach((b) => (b.onclick = () => newFromTemplate(type, f)));
@@ -627,6 +642,7 @@ export function renderEdit(root, id) {
       <button class="btn ghost sm" id="as-tpl" title="이 문서의 틀을 양식으로 저장">${icon('layout-template', 16)}<span>양식으로 저장</span></button>
       ${helpBtn('wiki-edit', { label: '사용법' })}
     </div>
+    ${!it.data.tplDraft && isBlank(model) ? `<div class="tpl-draft" id="blank-tip">${icon('file', 16)}<span>백지에서 시작해요. 바로 써도 되고, <b>위키 형식</b>이나 <b>일반 캐릭터 소개</b> 같은 양식을 골라 시작할 수도 있어요.</span><button class="btn primary sm" id="apply-tpl">${icon('layout-template', 15)}<span>양식 고르기</span></button></div>` : ''}
     ${it.data.tplDraft ? `<div class="tpl-draft">${icon('layout-template', 16)}<span>새 양식을 만드는 중이에요. 항목 이름·챕터·디자인을 꾸민 뒤 <b>양식으로 저장</b>을 누르세요. 저장하면 이 초안 문서는 지울 수 있어요.</span><button class="btn primary sm" id="as-tpl2">${icon('check', 15)}<span>양식으로 저장</span></button></div>` : ''}
     <div class="nw-fbar" role="toolbar" aria-label="위키 서식 도구">
       <div class="tb-group">${TB('undo', 'undo-2', '되돌리기')}${TB('redo', 'redo-2', '다시 실행')}</div>
@@ -696,6 +712,7 @@ export function renderEdit(root, id) {
       save(); return;
     }
     if (el.classList.contains('nw-ch-title') && ch) { const c = findChapter(ch); if (c) { c.node.title = cleanEditable(el); refreshToc(); if (tab === 'struct') drawSide(); save(); } return; }
+    if (el.hasAttribute('data-free')) { model.free = cleanEditable(el); save(); return; }
     if (el.classList.contains('nw-body') && ch) { const c = findChapter(ch); if (c) { c.node.body = cleanEditable(el); save(); } return; }
     const pf = el.getAttribute('data-pf');
     if (pf === 'title' || pf === 'subtitle' || pf === 'imageCaption') { model.profile[pf] = cleanEditable(el); save(); return; }
@@ -949,6 +966,26 @@ export function renderEdit(root, id) {
     root.querySelectorAll('.st-tabs button').forEach((x) => x.classList.toggle('on', x === b));
     drawSide();
   });
+  // 백지 문서에 양식 입히기 (제목은 그대로)
+  const applyBtn = root.querySelector('#apply-tpl');
+  if (applyBtn) applyBtn.onclick = async () => {
+    syncActive();
+    const v = await pickTemplate(it.type, { apply: true });
+    if (!v || v === 'blank') return;
+    if (v.make) { commit(); return makeTemplate(it.type, (get(it.id)?.data.folders || [])[0]); }
+    if (!isBlank(model) && !(await confirmBox('지금까지 쓴 본문이 양식으로 바뀌어요. 계속할까요?', '양식 적용', true))) return;
+    const title = model.title;
+    const next = v.nw ? clone(v.nw) : builtinModel(it.type, v);
+    Object.keys(model).forEach((k) => delete model[k]);
+    Object.assign(model, next);
+    model.title = title || model.title || '';
+    if (model.profile && model.type === 'profile' && !plain(model.profile.title)) model.profile.title = model.title;
+    if (v.nw && v.category && catsOf(it.type).includes(v.category)) update(it.id, { category: v.category }, { silent: true });
+    E.clearSelection();
+    root.querySelector('#blank-tip')?.remove();
+    rerender(); commit();
+    toast(`'${v.name}' 양식을 적용했어요`, 'ok');
+  };
   root.querySelectorAll('#as-tpl,#as-tpl2').forEach((b) => (b.onclick = async () => {
     commit();
     const cur = get(it.id); if (!cur) return;
