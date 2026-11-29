@@ -330,7 +330,7 @@ export function exportAll() {
 
 export function importAll(json, { replace = false } = {}) {
   if (!json || !Array.isArray(json.items)) throw new Error('올바른 O-note 백업 파일이 아니에요.');
-  const valid = ['folder', 'character', 'world', 'story', 'plot', 'memo', 'idea', 'settings'];
+  const valid = ['folder', 'character', 'world', 'story', 'plot', 'memo', 'idea', 'settings', 'trpg-scn', 'trpg-res', 'trpg-log'];
   if (replace) [...store.items.keys()].forEach((id) => { store.items.delete(id); store.deleted.add(id); });
   let n = 0;
   for (const it of json.items) {

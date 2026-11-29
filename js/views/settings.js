@@ -9,6 +9,7 @@ import { CONFIG } from '../config.js';
 import { PRESETS, TINTS, getLook, accentHex } from '../look.js';
 import { BUILTIN, FONT_LIMITS, getFont, uploadFont, deleteFont, deleteAllFonts } from '../fonts.js';
 import * as Notify from '../notify.js';
+import * as Trpg from './trpg.js';
 import { isEmailAccount, isUnconfirmed, refreshUser, bindEmailActions } from '../email.js';
 
 // 마지막으로 백업 파일을 받은 날 (이 브라우저 기준)
@@ -51,6 +52,8 @@ export function renderSettings(root, opts) {
           <p class="muted small">지금은 이 브라우저에만 저장돼요. ${CONFIG.SUPABASE_URL ? '로그인하면 계정에 저장되어 어디서든 이어서 쓸 수 있어요.' : '지금은 계정 동기화를 사용할 수 없어요.'}</p>
           ${CONFIG.SUPABASE_URL ? `<button class="btn primary" id="out">${icon('log-in', 16)} 로그인하러 가기</button>` : ''}`}
       </section>
+
+      ${Trpg.settingsCardHTML()}
 
       <section class="card set">
         <h3>${icon('shield-check', 18)} 보안 금고 (종단간 암호화) ${helpBtn('vault')}</h3>
@@ -124,6 +127,7 @@ export function renderSettings(root, opts) {
   $('#out') && ($('#out').onclick = signOut);
   $('#prof') && ($('#prof').onclick = () => editProfile?.());
   bindEmailActions(root, () => renderSettings(root, opts));
+  Trpg.bindSettingsCard(root, () => renderSettings(root, opts));
   // 다른 곳에서 확인 링크를 눌렀다면 상태를 새로 받아 다시 그림
   if (isUnconfirmed()) refreshUser().then(() => { if (!isUnconfirmed() && root.isConnected && location.hash.startsWith('#/settings')) renderSettings(root, opts); });
   $('#remember-set') && ($('#remember-set').onchange = (e) => {
