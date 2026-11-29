@@ -20,6 +20,8 @@ export const store = {
   lastPull: 0,
   quotaHit: false,
   quotaKind: '', // 'user' = 내 한도 초과, 'site' = 사이트 전체 공간 부족
+  trpgBlocked: new Set(), // TRPG 이용권이 끝나 서버에 못 올린 TRPG 자료 (다시 등록하면 올림)
+  trpgErr: '', // 'locked' | 'quota'
   status: 'saved', // saved | saving | error | offline
   dirty: new Set(),
   deleted: new Set(),
@@ -238,9 +240,19 @@ export async function flush() {
         rows.push({ id, type: it.type, data: await pack(it.data, store.vault?.key), deleted: false });
       }
       ids.forEach((id) => store.dirty.delete(id));
-      for (let k = 0; k < rows.length; k += 50) {
-        const part = rows.slice(k, k + 50);
+      // TRPG 자료는 따로 보냄: TRPG 이용권이 끝나 거절돼도 다른 기록 저장은 막히지 않게
+      const trpgRows = rows.filter((r) => r.type.startsWith('trpg-'));
+      const batches = [];
+      const normal = rows.filter((r) => !r.type.startsWith('trpg-'));
+      for (let k = 0; k < normal.length; k += 50) batches.push(normal.slice(k, k + 50));
+      for (let k = 0; k < trpgRows.length; k += 50) batches.push(trpgRows.slice(k, k + 50));
+      let trpgErr = null;
+      for (const part of batches) {
         const { data, error } = await store.sb.from('items').upsert(part).select('id,updated_at,created_at');
+        if (error && part[0].type.startsWith('trpg-') && /trpg_locked|trpg_quota/.test(`${error.message} ${error.hint || ''}`)) {
+          part.forEach((r) => { if (store.items.has(r.id)) store.trpgBlocked.add(r.id); });
+          trpgErr = error; continue;
+        }
         if (error) { ids.forEach((id) => { if (store.items.has(id)) store.dirty.add(id); }); throw error; }
         const cached = [];
         data.forEach((r) => {
@@ -252,6 +264,7 @@ export async function flush() {
         if (cache.cacheEnabled()) cache.putRows(store.user.id, cached);
       }
       store.quotaHit = false;
+      if (trpgErr) { store.trpgErr = /trpg_quota/.test(`${trpgErr.message} ${trpgErr.hint || ''}`) ? 'quota' : 'locked'; emit('trpg'); }
     }
     if (dels.length) {
       // 소프트 삭제: 다른 기기가 '지워졌다'는 사실을 가볍게 알 수 있도록 흔적만 남김 (30일 뒤 정리)
@@ -368,4 +381,12 @@ export function updateSettings(fn) {
   const s = settings();
   update(s.id, (d) => fn(d) || d, { silent: true });
   return s;
+}
+
+// TRPG 이용권을 다시 등록한 뒤: 저장하지 못했던 TRPG 자료를 다시 올림
+export function retryTrpg() {
+  store.trpgErr = '';
+  store.trpgBlocked.forEach((id) => { if (store.items.has(id)) store.dirty.add(id); });
+  store.trpgBlocked.clear();
+  if (store.dirty.size) schedule();
 }

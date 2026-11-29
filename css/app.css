@@ -1317,3 +1317,6 @@ a.back { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px;
   .trpg-lock { padding: 24px 16px; }
 }
 @media (max-width: 420px) { .tl-feats { grid-template-columns: 1fr; } }
+.trpg-ro .w, .trpg-ro [data-sample] { display: none !important; }
+.trpg-exp { margin: -6px 0 10px; }
+.tl-price { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--accent-ink); background: var(--accent-2); padding: 6px 14px; border-radius: 99px; margin: 4px 0 0; }
