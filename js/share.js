@@ -5,6 +5,7 @@
 import { store, flush } from './store.js';
 import { icon, esc, modal, toast, confirmBox, sanitize, htmlToText } from './ui.js';
 import { inlineImages, inlineData } from './images.js';
+import { richOrText } from './form.js';
 
 const sb = () => store.sb;
 const KIND = { character: 'wiki', world: 'wiki', story: 'story', ssul: 'ssul' };
@@ -47,7 +48,7 @@ async function buildSnapshot(it) {
   } else if (kind === 'ssul') {
     html = `<article class="o-ssul"><h1>${esc(title || '제목 없는 썰')}</h1>
       <p class="o-meta">${esc(d.date || '')} ${(d.tags || []).map((t) => `<span class="o-tag">#${esc(t)}</span>`).join(' ')}</p>
-      ${(d.toggles || []).map((t) => `<details ${t.open === false ? '' : 'open'}><summary>${esc(t.title || '(소제목 없음)')}</summary><div class="o-body">${paraHtml(t.body)}</div></details>`).join('')}</article>`;
+      ${(d.toggles || []).map((t) => `<details ${t.open === false ? '' : 'open'}><summary>${esc(t.title || '(소제목 없음)')}</summary><div class="o-body">${richOrText(t.html, t.body)}</div></details>`).join('')}</article>`;
   }
   return { kind, title: title.slice(0, 200), html };
 }

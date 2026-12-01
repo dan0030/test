@@ -1,7 +1,7 @@
 // TRPG 탭 (지금은 모든 이용자에게 무료 — 서버 site_config.trpg_free. 끄면 아래 코드·이용권 방식으로 돌아감)
 // - 페어 폴더와 별개로 TRPG 자료만 모아두는 곳: 시나리오 모음 / TRPG 자료 모음 / 플레이 로그 모음
 // - 포스타입·투비컨티뉴드에서 산 코드를 입력하면 열림. 설정에서 메뉴에 안 보이게 숨길 수 있음
-// - 저장 공간은 기본 공간(1인당 할당량)과 따로 계산 (TRPG 전용 공간, 서버에서 강제)
+// - 기록(글)은 기본 공간과 따로 TRPG 전용 20MB, 사진은 기본 사진 공간을 함께 씀 (서버에서 강제)
 // - 코드 확인·이용 기간은 서버 함수(redeem_trpg_code · my_trpg)가 처리. 화면은 표시만 함
 // - 체험 모드에서는 미리보기 코드로 열어볼 수 있음 (이 브라우저에만 저장)
 import { store, all, get, create, update, remove, settings, updateSettings, retryTrpg } from '../store.js';
@@ -11,7 +11,7 @@ import { pageHead } from '../common.js';
 import { CONFIG } from '../config.js';
 
 export const PREVIEW_CODE = 'TRPG-PREVIEW-2026';
-const LOCAL_LIMITS = { db: 20 * 1024 * 1024, img: 200 * 1024 * 1024 }; // 서버 한도(onote_limits)와 같게
+const LOCAL_LIMITS = { db: 20 * 1024 * 1024 }; // 서버 한도(onote_limits)와 같게
 const T = { scn: 'trpg-scn', res: 'trpg-res', log: 'trpg-log' };
 export const isTrpgType = (t) => typeof t === 'string' && t.startsWith('trpg-');
 const RULES = ['CoC 7판', 'CoC 6판', '인세인', '에모크로아', '마다미스', '네크로니카', '더블크로스', '기타'];
@@ -99,15 +99,15 @@ export function navGroup() {
 const items = (t) => all(t);
 const bytes = (it) => new Blob([JSON.stringify(it.data)]).size;
 const localBytes = () => [...items(T.scn), ...items(T.res), ...items(T.log)].reduce((s, it) => s + bytes(it), 0);
-// { db, dbLimit, img, imgLimit } — 로그인 계정은 서버 값(압축 후 실제 크기), 체험 모드는 대략 값
+// { db, dbLimit } — 로그인 계정은 서버 값(압축 후 실제 크기), 체험 모드는 대략 값
 function usage() {
-  if (cloud() && srv && !srv.error) return { db: +srv.db_bytes || 0, dbLimit: +srv.db_limit || LOCAL_LIMITS.db, img: +srv.img_bytes || 0, imgLimit: +srv.img_limit || LOCAL_LIMITS.img };
-  return { db: localBytes(), dbLimit: LOCAL_LIMITS.db, img: 0, imgLimit: LOCAL_LIMITS.img };
+  if (cloud() && srv && !srv.error) return { db: +srv.db_bytes || 0, dbLimit: +srv.db_limit || LOCAL_LIMITS.db };
+  return { db: localBytes(), dbLimit: LOCAL_LIMITS.db };
 }
-const usedText = () => { const u = usage(); return `기록 ${size(u.db)} / ${mb(u.dbLimit)}MB${cloud() ? ` · 사진 ${size(u.img)} / ${mb(u.imgLimit)}MB` : ''}`; };
+const usedText = () => { const u = usage(); return `${size(u.db)} / ${mb(u.dbLimit)}MB`; };
 const mb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0);
 const size = (b) => (b < 1048576 ? `${Math.max(b ? 1 : 0, Math.round(b / 1024))}KB` : `${mb(b)}MB`);
-const trpgImage = (f, kind) => saveImage(f, kind, { trpg: true });
+const trpgImage = (f, kind) => saveImage(f, kind); // 사진은 기본 사진 공간을 함께 씀
 const httpUrl = (raw) => {
   let s = String(raw || '').trim(); if (!s) return '';
   if (!/^[a-z][\w+.-]*:/i.test(s)) s = `https://${s}`;
@@ -141,14 +141,14 @@ const unlockedLogs = new Set(); // 이번에 비밀번호를 푼 로그 (새로�
 
 function shell(root, tab, right = '') {
   const u = usage();
-  const pct = Math.min(100, Math.max(u.db / u.dbLimit, cloud() ? u.img / u.imgLimit : 0) * 100);
+  const pct = Math.min(100, u.db / u.dbLimit * 100);
   const st = trpgState();
   root.classList.toggle('trpg-ro', readOnly());
   root.innerHTML = `
     ${pageHead('dices', 'TRPG', '페어 폴더와 따로, TRPG 시나리오·자료·플레이 로그만 모아두는 곳이에요.', right)}
     ${st.expired ? `<div class="warn-box trpg-exp">${icon('clock', 15)} 이용 기간이 끝났어요. 자료는 그대로 보관돼 있고 읽거나 지울 수는 있어요. <a href="#/settings">설정</a>에서 코드를 다시 등록하면 이어서 쓸 수 있어요.</div>` : ''}
-    <div class="trpg-space" title="TRPG 자료는 기본 저장 공간과 따로 계산돼요">
-      ${icon('hard-drive', 15)}<span>TRPG 전용 공간 <b>${usedText()}</b></span>
+    <div class="trpg-space" title="TRPG 기록은 기본 저장 공간과 따로, 사진은 기본 사진 공간을 함께 써요">
+      ${icon('hard-drive', 15)}<span>TRPG 기록 공간 <b>${usedText()}</b></span>
       <i class="bar"><i style="width:${pct.toFixed(1)}%"></i></i><span class="muted small">기본 저장 공간과 따로 계산돼요${st.unlocked && !st.preview && !st.free ? ` · 이용 기간 ${untilText(st.until)}` : ''}${st.preview ? ' · 체험 모드(이 브라우저에만 저장)' : ''}</span>
     </div>
     <div class="tabs">
@@ -190,7 +190,7 @@ function renderLocked(root) {
         <div>${icon('archive', 22)}<b>TRPG 자료 모음</b><span>롤20 텍스트 꾸밈 CSS, 코코포리아 스탠딩, 맵시트, 시나리오별 핸드아웃을 정리해요.</span></div>
         <div>${icon('message-circle', 22)}<b>플레이 로그</b><span>롤20·코코포리아에서 뽑은 로그 파일을 그대로 올려요. 룰별 분류, 시리즈로 이어 보기, 비공개·비밀번호, 후기까지.</span></div>
       </div>
-      <p class="muted small">${icon('hard-drive', 13)} TRPG 자료는 기본 저장 공간과 따로, 기록 ${mb(LOCAL_LIMITS.db)}MB · 사진 ${mb(LOCAL_LIMITS.img)}MB를 더 쓸 수 있어요.</p>
+      <p class="muted small">${icon('hard-drive', 13)} TRPG 기록(글)은 기본 저장 공간과 따로 ${mb(LOCAL_LIMITS.db)}MB를 더 쓸 수 있고, 사진은 기본 사진 공간을 함께 써요.</p>
       <div class="tl-code">
         <label class="lbl" for="tc">구매한 코드 입력</label>
         <div class="tl-row"><input class="input code-in" id="tc" placeholder="TRPG-XXXXXXXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"><button class="btn primary" id="tc-go">${icon('key-round', 16)}<span>열기</span></button></div>
@@ -211,18 +211,18 @@ export function settingsCardHTML() {
   if (st.free) {
     return `<section class="card set" id="trpg-set">
     <h3>${icon('dices', 18)} TRPG 탭 <span class="chip ok">무료</span></h3>
-    <p class="muted small">시나리오·TRPG 자료·플레이 로그를 따로 모으는 탭이에요. 지금은 <b>모든 이용자가 코드 없이</b> 쓸 수 있어요. TRPG 자료는 기본 저장 공간과 따로 기록 <b>${mb(LOCAL_LIMITS.db)}MB</b> · 사진 <b>${mb(LOCAL_LIMITS.img)}MB</b>를 써요.${st.preview ? ' 체험 모드에서는 이 브라우저에만 저장돼요.' : ''}</p>
-    <p><span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">TRPG 전용 공간 ${usedText()}</span></p>
+    <p class="muted small">시나리오·TRPG 자료·플레이 로그를 따로 모으는 탭이에요. 지금은 <b>모든 이용자가 코드 없이</b> 쓸 수 있어요. TRPG 기록(글)은 기본 저장 공간과 따로 <b>${mb(LOCAL_LIMITS.db)}MB</b>를 쓰고, 사진은 기본 사진 공간을 함께 써요.${st.preview ? ' 체험 모드에서는 이 브라우저에만 저장돼요.' : ''}</p>
+    <p><span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">TRPG 기록 공간 ${usedText()}</span></p>
     <label class="check"><input type="checkbox" id="ts-show" ${st.hidden ? '' : 'checked'}><span>메뉴에 TRPG 탭 보이기 <span class="muted small">(끄면 메뉴에서 사라지고, 기존 기능만 깔끔하게 쓸 수 있어요. 자료는 지워지지 않아요.)</span></span></label>
   </section>`;
   }
   const status = st.unlocked
-    ? `<span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">${st.preview ? '체험 모드 미리보기' : `이용 기간 ${untilText(st.until)}`} · TRPG 전용 공간 ${usedText()}</span>`
+    ? `<span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">${st.preview ? '체험 모드 미리보기' : `이용 기간 ${untilText(st.until)}`} · TRPG 기록 공간 ${usedText()}</span>`
     : st.expired ? `<span class="chip warn">${icon('clock', 12)} 이용 기간 끝남</span> <span class="muted small">${st.until ? `${new Date(st.until).toLocaleDateString('ko-KR')}에 끝났어요. ` : ''}자료는 그대로 있어요.</span>`
       : `<span class="chip">${icon('lock', 12)} 잠김</span>`;
   return `<section class="card set" id="trpg-set">
     <h3>${icon('dices', 18)} TRPG 탭 <span class="chip warn">유료</span></h3>
-    <p class="muted small">시나리오·TRPG 자료·플레이 로그를 따로 모으는 유료 탭이에요. 포스타입·투비컨티뉴드에서 산 코드로 열어요. TRPG 자료는 기본 저장 공간과 따로 기록 <b>${mb(LOCAL_LIMITS.db)}MB</b> · 사진 <b>${mb(LOCAL_LIMITS.img)}MB</b>를 써요.</p>
+    <p class="muted small">시나리오·TRPG 자료·플레이 로그를 따로 모으는 유료 탭이에요. 포스타입·투비컨티뉴드에서 산 코드로 열어요. TRPG 기록(글)은 기본 저장 공간과 따로 <b>${mb(LOCAL_LIMITS.db)}MB</b>를 쓰고, 사진은 기본 사진 공간을 함께 써요.</p>
     <p>${status}</p>
     ${st.unlocked && st.permanent ? '' : `<div class="tl-row"><input class="input code-in" id="ts-code" placeholder="${st.unlocked ? '기간을 늘리는 코드 입력' : '구매한 코드 입력'}" autocomplete="off" maxlength="40"><button class="btn primary" id="ts-go">${icon('key-round', 16)}<span>등록</span></button></div>`}
     ${st.preview && !st.unlocked ? `<p class="muted small">체험 모드 미리보기 코드: <code>${PREVIEW_CODE}</code></p>` : ''}

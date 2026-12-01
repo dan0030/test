@@ -454,11 +454,11 @@ const NAV = [
     ['#/list/world', 'globe', '세계관', '설정 문서'],
     ['#/list/story', 'book-open', '연성', '글쓰기 · E북 보기'],
     ['#/list/plot', 'git-commit-vertical', '플롯', '타임라인 · 사건 순서 점검'],
+    ['#/ssul', 'scroll-text', '썰 백업', '토글 문서 · 날짜·태그별 모아보기'],
     ['#/memo', 'sticky-note', '메모', '짧은 메모'],
     ['#/photos', 'images', '사진 모음', '모든 폴더의 사진 자료'],
     ['#/commissions', 'gift', '커미션', '위시리스트 · 신청 · 마감 관리'],
   ] },
-  { h: '#/ssul', ic: 'scroll-text', n: '썰 백업', d: '토글 문서 · 날짜·태그별 모아보기' },
   { h: '#/bookmarks', ic: 'bookmark', n: '북마크', d: '모아 보기' },
   { h: '#/tools', ic: 'wand-sparkles', n: '글쓰기 도구', d: '글자 수 · 타이머 · 아이디어' },
 ];

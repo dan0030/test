@@ -1349,7 +1349,9 @@ a.back { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px;
 .ssul-ed { padding: 10px 12px; margin-bottom: 10px; display: grid; gap: 8px; }
 .se-head { display: flex; align-items: center; gap: 4px; }
 .se-head .se-t { flex: 1; min-width: 0; font-weight: 700; }
-.se-b { min-height: 5.5em; line-height: 1.75; resize: vertical; }
+.se-rich[hidden] { display: none; }
+.se-b { min-height: 5.5em; line-height: 1.75; }
+.ssul-body a { color: var(--accent-ink); text-decoration: underline; }
 .btn.w { width: 100%; justify-content: center; }
 
 /* ---------- 뷰어 링크 ---------- */

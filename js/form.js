@@ -55,8 +55,26 @@ export function cleanInlineHtml(html) {
 
 const RB = (cmd, ic, label) => `<button type="button" class="tb" data-rc="${cmd}" title="${label}" aria-label="${label}">${icon(ic, 16)}</button>`;
 
-function bindRich(w) {
+// 글자 꾸밈 도구 줄 + 링크 입력 줄 (.rich 상자 안, .rich-area 위에 넣기)
+export function richToolsHTML() {
+  return `<div class="rich-bar" role="toolbar" aria-label="글자 꾸밈">
+          ${RB('bold', 'bold', '굵게')}${RB('italic', 'italic', '기울임')}${RB('underline', 'underline', '밑줄')}${RB('strikeThrough', 'strikethrough', '취소선')}
+          ${RB('superscript', 'superscript', '위 첨자')}${RB('subscript', 'subscript', '아래 첨자')}
+          ${RB('color', 'baseline', '글자 색')}${RB('hilite', 'highlighter', '형광펜')}
+          <select class="tb-select" data-rsize title="글자 크기" aria-label="글자 크기">${RICH_SIZES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
+          ${RB('link', 'link', '링크')}${RB('clear', 'remove-formatting', '꾸밈 지우기')}
+        </div>
+        <div class="rich-link" hidden><input class="input" type="url" placeholder="https:// 링크 주소 (글자를 먼저 선택하면 그 글자에 걸려요)"><button type="button" class="btn primary sm">넣기</button></div>`;
+}
+
+// 본문 보여주기: 꾸민 글(html)이 있으면 정리해서, 없으면 예전 일반 글자(text)를 줄바꿈만 살려서
+export const richOrText = (html, text) => (html != null ? cleanInlineHtml(html) : esc(text || '').replace(/\r?\n/g, '<br>'));
+
+// .rich 상자들에 꾸밈 기능 연결 (이미 연결된 상자는 건너뜀)
+export function bindRich(w) {
   w.querySelectorAll('.rich').forEach((box) => {
+    if (box.dataset.rb) return;
+    box.dataset.rb = '1';
     const area = box.querySelector('.rich-area');
     let saved = null;
     // 버튼을 누르는 순간(특히 모바일)의 선택 변화가 드래그한 범위를 덮어쓰지 않게 잠깐 붙잡아 둠
@@ -75,7 +93,7 @@ function bindRich(w) {
     };
     const sync = () => area.classList.toggle('is-empty', !area.textContent.trim());
     // 범위를 넓힌 선택만 담음 (커서 이동은 keyup·mouseup·touchend 로)
-    const onSel = () => { if (document.activeElement === area && !window.getSelection().isCollapsed) save(); };
+    const onSel = () => { if (!box.isConnected) { document.removeEventListener('selectionchange', onSel); return; } if (document.activeElement === area && !window.getSelection().isCollapsed) save(); };
     area.addEventListener('keyup', () => save());
     area.addEventListener('mouseup', () => save());
     area.addEventListener('touchend', () => setTimeout(() => save(), 50));
@@ -122,6 +140,7 @@ function bindRich(w) {
         f.replaceWith(sp);
       });
       sync();
+      area.dispatchEvent(new Event('input', { bubbles: true }));
     });
     const lrow = box.querySelector('.rich-link');
     const applyLink = () => {
@@ -147,14 +166,7 @@ function field(f) {
       return `${lbl}<textarea class="input" id="${id}" data-k="${f.key}" rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>${hint}`;
     case 'rich':
       return `<label class="lbl" id="${id}-l">${esc(f.label)}</label><div class="rich">
-        <div class="rich-bar" role="toolbar" aria-label="글자 꾸밈">
-          ${RB('bold', 'bold', '굵게')}${RB('italic', 'italic', '기울임')}${RB('underline', 'underline', '밑줄')}${RB('strikeThrough', 'strikethrough', '취소선')}
-          ${RB('superscript', 'superscript', '위 첨자')}${RB('subscript', 'subscript', '아래 첨자')}
-          ${RB('color', 'baseline', '글자 색')}${RB('hilite', 'highlighter', '형광펜')}
-          <select class="tb-select" data-rsize title="글자 크기" aria-label="글자 크기">${RICH_SIZES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
-          ${RB('link', 'link', '링크')}${RB('clear', 'remove-formatting', '꾸밈 지우기')}
-        </div>
-        <div class="rich-link" hidden><input class="input" type="url" placeholder="https:// 링크 주소 (글자를 먼저 선택하면 그 글자에 걸려요)"><button type="button" class="btn primary sm">넣기</button></div>
+        ${richToolsHTML()}
         <div class="input rich-area" id="${id}" data-k="${f.key}" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="${id}-l" data-ph="${esc(f.placeholder || '')}" style="min-height:${(f.rows || 3) * 1.7 + 1}em">${cleanInlineHtml(f.value || '')}</div>
       </div>${hint}`;
     case 'select':

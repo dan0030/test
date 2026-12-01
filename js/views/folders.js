@@ -9,6 +9,7 @@ import { helpBtn } from '../help.js';
 import { newWiki } from './wiki.js';
 import { newStory } from './story.js';
 import { newPlot } from './plot.js';
+import { newSsul } from './ssul.js';
 import { quickMemo, memoBoard } from './memo.js';
 import { renderPhotos, renderWishes, photoCount } from './folder-extras.js';
 
@@ -40,7 +41,7 @@ export function renderFolder(root, id, q) {
   if (!f || f.type !== 'folder') { root.innerHTML = emptyState('folder-x', '폴더를 찾을 수 없어요', ''); return; }
   const d = f.data;
   const tab = q.get('tab') || 'pair';
-  const tabs = [['pair', 'heart-handshake', '페어틀'], ...['character', 'world', 'story', 'plot', 'memo'].map((t) => [t, TYPES[t].icon, `${TYPES[t].label} ${inFolder(id, t).length || ''}`]),
+  const tabs = [['pair', 'heart-handshake', '페어틀'], ...['character', 'world', 'story', 'plot', 'ssul', 'memo'].map((t) => [t, TYPES[t].icon, `${TYPES[t].label} ${inFolder(id, t).length || ''}`]),
     ['photos', 'images', `사진 ${photoCount(d, id) || ''}`], ['wish', 'gift', `커미션 ${(d.wishes || []).length || ''}`]];
 
   root.innerHTML = `
@@ -79,6 +80,7 @@ export function renderFolder(root, id, q) {
     if (tab === 'character' || tab === 'world') newWiki(tab, id);
     if (tab === 'story') newStory(id);
     if (tab === 'plot') newPlot(id);
+    if (tab === 'ssul') newSsul(id);
     if (tab === 'memo') quickMemo(id).then(() => renderFolder(root, id, q));
   };
 }

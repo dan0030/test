@@ -6,6 +6,7 @@ import { icon, esc, emptyState, toast, confirmBox, timeAgo, debounce } from '../
 import { pageHead, folderPicker, bindFolderPicker, bookmarkBtn, bindBookmark, tagInput, bindTags, deleteItem, folderFilter } from '../common.js';
 import { startCount, trackText } from '../stats.js';
 import { shareButton, bindShareButton } from '../share.js';
+import { richToolsHTML, bindRich, richOrText, cleanInlineHtml } from '../form.js';
 
 const tid = () => crypto.randomUUID().slice(0, 8);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -13,7 +14,8 @@ const dateOf = (it) => it.data.date || (it.created_at || '').slice(0, 10);
 const monthLabel = (ym) => { const [y, m] = ym.split('-'); return y && m ? `${y}년 ${+m}월` : '날짜 없음'; };
 const dayLabel = (d) => { const [y, m, dd] = (d || '').split('-'); return y ? `${+m}월 ${+dd}일` : ''; };
 const textOf = (it) => [it.data.title, ...(it.data.toggles || []).map((t) => `${t.title} ${t.body}`)].join(' ');
-const nl2br = (s) => esc(s || '').replace(/\n/g, '<br>');
+// 토글 내용: 꾸민 글은 t.html, 검색·글자 수·요약용 일반 글자는 t.body (예전 썰은 body만 있음)
+const bodyHtml = (t) => richOrText(t.html, t.body);
 
 export function newSsul(folderId) {
   const it = create('ssul', { title: '', date: today(), tags: [], toggles: [{ id: tid(), title: '', body: '', open: true }], folders: folderId ? [folderId] : [] });
@@ -98,7 +100,7 @@ export function renderView(root, id) {
     <article class="ssul-doc card">
       <h1>${esc(d.title || '제목 없는 썰')}</h1>
       <p class="ssul-meta">${icon('calendar', 14)} ${esc(dateOf(it))} ${(d.tags || []).map((t) => `<a class="chip" href="#/ssul?v=tag&tag=${encodeURIComponent(t)}">#${esc(t)}</a>`).join('')}</p>
-      ${(d.toggles || []).map((t) => `<details class="ssul-tg" ${t.open ? 'open' : ''}><summary>${esc(t.title || '(소제목 없음)')}</summary><div class="ssul-body">${nl2br(t.body)}</div></details>`).join('') || '<p class="muted">아직 토글이 없어요.</p>'}
+      ${(d.toggles || []).map((t) => `<details class="ssul-tg" ${t.open ? 'open' : ''}><summary>${esc(t.title || '(소제목 없음)')}</summary><div class="ssul-body">${bodyHtml(t)}</div></details>`).join('') || '<p class="muted">아직 토글이 없어요.</p>'}
     </article>`;
   bindBookmark(root, it);
   bindShareButton(root, it);
@@ -133,7 +135,10 @@ export function renderEdit(view, id) {
         <button type="button" class="icon-btn sm" data-down ${i === n - 1 ? 'disabled' : ''} title="아래로" aria-label="아래로">${icon('arrow-down', 15)}</button>
         <button type="button" class="icon-btn sm danger" data-del title="토글 삭제" aria-label="토글 삭제">${icon('trash', 15)}</button>
       </div>
-      <textarea class="input se-b" rows="4" placeholder="썰 내용을 붙여넣거나 적어요" ${t.open === false ? 'hidden' : ''}>${esc(t.body || '')}</textarea>
+      <div class="rich se-rich" ${t.open === false ? 'hidden' : ''}>
+        ${richToolsHTML()}
+        <div class="input rich-area se-b" contenteditable="true" role="textbox" aria-multiline="true" aria-label="썰 내용" data-ph="썰 내용을 붙여넣거나 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${bodyHtml(t)}</div>
+      </div>
     </div>`;
 
   const draw = () => {
@@ -158,19 +163,22 @@ export function renderEdit(view, id) {
       <button class="btn ghost w" id="se-add">${icon('plus', 16)}<span>토글 추가</span></button>`;
     bindTags(root, it);
     bindFolderPicker(root, it, draw);
-    root.querySelectorAll('.se-b').forEach(autoGrow);
+    bindRich(root);
   };
-  const autoGrow = (ta) => { ta.style.height = 'auto'; ta.style.height = `${Math.min(2000, ta.scrollHeight + 2)}px`; };
 
   draw();
   root.addEventListener('input', (e) => {
     if (e.target.id === 'se-title') return save({ title: e.target.value });
     if (e.target.id === 'se-date') return save({ date: e.target.value });
     const c = e.target.closest('[data-t]'); if (!c) return;
-    const key = e.target.classList.contains('se-t') ? 'title' : e.target.classList.contains('se-b') ? 'body' : null;
-    if (!key) return;
-    if (key === 'body') autoGrow(e.target);
-    setToggles((ts) => ts.map((t) => (t.id === c.dataset.t ? { ...t, [key]: e.target.value } : t)));
+    if (e.target.classList.contains('se-t')) {
+      setToggles((ts) => ts.map((t) => (t.id === c.dataset.t ? { ...t, title: e.target.value } : t)));
+    } else if (e.target.classList.contains('se-b')) {
+      const area = e.target;
+      const text = area.innerText.replace(/\n{3,}/g, '\n\n').trim();
+      const html = text ? cleanInlineHtml(area.innerHTML) : '';
+      setToggles((ts) => ts.map((t) => (t.id === c.dataset.t ? { ...t, body: text, html } : t)));
+    } else return;
     track();
   });
   root.addEventListener('change', (e) => { if (e.target.id === 'se-date') save({ date: e.target.value }); });
