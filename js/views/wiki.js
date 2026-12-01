@@ -11,6 +11,8 @@ import { formDialog } from '../form.js';
 // 각주 내용(꾸밈 HTML)의 글자만 — 비었는지 확인용
 const noteText = (html) => (new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html').body.textContent || '').trim();
 import { copyRich, copyText, exportImages } from '../export.js';
+import { attachBlockDrag } from '../blockdrag.js';
+import { shareButton, bindShareButton } from '../share.js';
 import { startCount, trackText } from '../stats.js';
 
 const N = () => window.NWR;
@@ -531,6 +533,7 @@ export function renderView(root, id) {
       <div class="wiki-actions">
         <a class="btn primary sm" href="#/w/${it.id}/edit">${icon('pencil', 16)}<span>편집</span></a>
         ${bookmarkBtn(it)}
+        ${shareButton(it)}
         <button class="btn ghost sm" id="exp">${icon('share', 16)}<span>내보내기</span></button>
         <button class="btn ghost sm" id="dup" title="복사본 만들기 · 양식으로 저장">${icon('copy', 16)}<span>복사·양식</span></button>
         <button class="btn ghost sm danger" id="del" title="삭제">${icon('trash', 16)}</button>
@@ -566,6 +569,7 @@ export function renderView(root, id) {
   bindComments(root, it, () => renderView(root, id));
   root.querySelector('#del').onclick = () => deleteItem(it, `#/list/${it.type}`);
   root.querySelector('#exp').onclick = () => openWikiExport(it, m);
+  bindShareButton(root, it);
   root.querySelector('#dup').onclick = () => copyMenu(it);
 }
 
@@ -765,6 +769,8 @@ export function renderEdit(root, id) {
   };
 
   E.attach(elDoc, () => {});
+  // 블록 끌어서 옮기기 (노션처럼). 옮긴 칸의 내용을 다시 읽어 저장
+  const detachDrag = attachBlockDrag(elDoc, (h) => { pull(h); renumber(); });
   if (window.NWTables) window.NWTables.init({ root: elDoc, onChange: (h) => { if (h) pull(h); renumber(); }, onToast: (m) => toast(m) });
 
   // ----- 서식 도구 -----
@@ -1240,5 +1246,5 @@ export function renderEdit(root, id) {
 
   rerender();
   if (!plain(model.title)) setTimeout(() => { const ttl = elDoc.querySelector('.nw-doc-title'); if (ttl) { ttl.focus(); } }, 50);
-  return { cleanup: () => { document.removeEventListener('selectionchange', onSel); commit(); E.clearSelection(); } };
+  return { cleanup: () => { document.removeEventListener('selectionchange', onSel); detachDrag(); commit(); E.clearSelection(); } };
 }

@@ -14,6 +14,8 @@ import * as Extras from './views/folder-extras.js';
 import * as Wiki from './views/wiki.js';
 import * as Story from './views/story.js';
 import * as Plot from './views/plot.js';
+import * as Share from './share.js';
+import * as Ssul from './views/ssul.js';
 import * as Memo from './views/memo.js';
 import * as Tools from './views/tools.js';
 import * as Settings from './views/settings.js';
@@ -88,6 +90,12 @@ async function boot() {
   sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storage: authStorage },
   });
+  // 뷰어 링크(#/v/아이디): 로그인 없이 공유 문서만 보여줌
+  const vm = location.hash.match(/^#\/v\/([A-Za-z0-9]{8})\b/);
+  if (vm) {
+    window.addEventListener('hashchange', () => { if (!/^#\/v\//.test(location.hash)) location.reload(); });
+    return Share.renderViewer(app, vm[1], sb);
+  }
   sb.auth.onAuthStateChange((ev) => {
     if (ev === 'PASSWORD_RECOVERY') setTimeout(recoverPassword, 300);
     if (ev === 'SIGNED_OUT') location.reload();
@@ -450,6 +458,7 @@ const NAV = [
     ['#/photos', 'images', '사진 모음', '모든 폴더의 사진 자료'],
     ['#/commissions', 'gift', '커미션', '위시리스트 · 신청 · 마감 관리'],
   ] },
+  { h: '#/ssul', ic: 'scroll-text', n: '썰 백업', d: '토글 문서 · 날짜·태그별 모아보기' },
   { h: '#/bookmarks', ic: 'bookmark', n: '북마크', d: '모아 보기' },
   { h: '#/tools', ic: 'wand-sparkles', n: '글쓰기 도구', d: '글자 수 · 타이머 · 아이디어' },
 ];
@@ -459,7 +468,7 @@ const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return nu
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* noop */ } };
 const closedGroups = () => { try { return JSON.parse(lsGet(NAV_CLOSED_KEY) || '[]'); } catch { return []; } };
 const navLink = (h, ic, n, d, kid = false) => `<a href="${h}" data-nav="${h}" title="${esc(d ? `${n} · ${d}` : n)}"${kid ? ' class="kid"' : ''}><span class="n-ic">${icon(ic, kid ? 17 : 20)}</span><span class="n-t"><b>${n}</b>${d && !kid ? `<small>${d}</small>` : ''}</span></a>`;
-// TRPG(유료) 메뉴: 코드를 등록하면 하위 메뉴가 생기고, 설정에서 숨길 수 있음
+// TRPG 메뉴: 무료일 때는 바로 하위 메뉴가 보이고, 설정에서 숨길 수 있음
 const navList = () => { const t = Trpg.navGroup(); return t ? [...NAV.slice(0, 2), t, ...NAV.slice(2)] : NAV; };
 function navHtml() {
   const closed = closedGroups();
@@ -607,6 +616,7 @@ async function newMenu() {
     ['story', 'feather', '연성', '회차별 글쓰기 + E북 보기'],
     ['plot', 'git-commit-vertical', '플롯·타임라인', '사건 카드와 시간축 점검'],
     ['memo', 'sticky-note', '메모', '짧은 아이디어 메모'],
+    ['ssul', 'scroll-text', '썰 백업', '토글로 정리하는 썰 문서'],
     ['folder', 'folder-heart', '페어 폴더', 'CP·작품별 묶음'],
   ];
   const t = await modal({
@@ -623,6 +633,7 @@ async function createNew(t, f) {
   if (t === 'character' || t === 'world') Wiki.newWiki(t, f);
   else if (t === 'story') Story.newStory(f);
   else if (t === 'plot') Plot.newPlot(f);
+  else if (t === 'ssul') Ssul.newSsul(f);
   else if (t === 'memo') { await Memo.quickMemo(f); route(); }
   else if (t === 'folder') { const { newFolderDialog } = await import('./common.js'); const fo = await newFolderDialog(); if (fo) location.hash = `#/folder/${fo.id}`; }
 }
@@ -664,12 +675,14 @@ function route() {
       case 'read': r = Story.renderReader(view, parts[1], q); break;
       case 'p': r = Plot.renderView(view, parts[1], q); break;
       case 'memo': r = Memo.renderMemos(view, q); break;
+      case 'ssul': r = !parts[1] ? Ssul.renderList(view, q) : parts[2] === 'edit' ? Ssul.renderEdit(view, parts[1]) : Ssul.renderView(view, parts[1]); break;
       case 'tools': r = Tools.renderTools(view, q); break;
       case 'trpg': r = Trpg.renderTrpg(view, parts, q); break;
       case 'bookmarks': r = Home.renderBookmarks(view); break;
       case 'search': r = Home.renderSearch(view, q); break;
       case 'settings': r = Settings.renderSettings(view, { signOut, setTheme, setLook, setFont, rememberLogin, setRememberLogin, editProfile: async () => { const v = await profileDialog({ current: store.profile }); if (v) { store.profile = v; location.reload(); } } }); break;
       case 'privacy': r = Privacy.renderPrivacy(view); break;
+      case 'v': r = sb ? Share.renderViewer(view, parts[1], sb) : null; break;
       case 'mail': r = Community.renderMail(view, q); break;
       case 'suggest': r = Community.renderSuggest(view); break;
       case 'admin': r = Admin.renderAdmin(view, q); break;
@@ -681,7 +694,7 @@ function route() {
     view.innerHTML = `<div class="center-box">${icon('bug', 36)}<h2>화면을 그리다 문제가 생겼어요</h2><p class="muted">${esc(e.message)}</p><a class="btn primary" href="#/">홈으로</a></div>`;
   }
   if (r && r.cleanup) cleanup = r.cleanup;
-  const titles = { w: get(parts[1])?.data.title, s: get(parts[1])?.data.title, p: get(parts[1])?.data.title, read: get(parts[1])?.data.title };
+  const titles = { w: get(parts[1])?.data.title, s: get(parts[1])?.data.title, p: get(parts[1])?.data.title, read: get(parts[1])?.data.title, ssul: get(parts[1])?.data.title };
   document.title = `${titles[parts[0]] ? `${titles[parts[0]]} · ` : ''}O-note`;
 }
 

@@ -23,6 +23,7 @@ export function summary(it) {
   if (it.type === 'story') return d.summary || htmlToText((d.chapters || [])[0]?.html || '').slice(0, 120);
   if (it.type === 'plot') return d.desc || `사건 ${(d.events || []).length}개`;
   if (it.type === 'folder') return d.desc || '';
+  if (it.type === 'ssul') return (d.toggles || []).map((t) => t.title).filter(Boolean).slice(0, 4).join(' · ') || (d.toggles || [])[0]?.body?.slice(0, 120) || '';
   return d.subtitle || (wikiText(it) || htmlToText(d.body || '')).slice(0, 120);
 }
 
@@ -32,6 +33,7 @@ export function itemHref(it) {
     case 'story': return `#/s/${it.id}`;
     case 'plot': return `#/p/${it.id}`;
     case 'folder': return `#/folder/${it.id}`;
+    case 'ssul': return `#/ssul/${it.id}`;
     default: return `#/memo?open=${it.id}`;
   }
 }

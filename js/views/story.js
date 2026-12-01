@@ -7,6 +7,7 @@ import { itemCard, folderPicker, bindFolderPicker, bookmarkBtn, bindBookmark, co
 import { openExport } from '../export.js';
 import { openStoryOutput } from '../ebook.js';
 import { helpBtn } from '../help.js';
+import { shareButton, bindShareButton } from '../share.js';
 import { startCount, trackText } from '../stats.js';
 
 const STATUS = ['구상 중', '작성 중', '퇴고 중', '완성', '게시 완료'];
@@ -58,6 +59,7 @@ export function renderEdit(root, id, q) {
       <button class="btn ghost sm show-m" id="ch-toggle">${icon('panel-left', 16)}<span>회차</span></button>
       <span class="grow"></span>
       <a class="btn ghost sm" href="#/read/${it.id}?ch=${chId}">${icon('book-open-text', 16)}<span>E북 보기</span></a>
+      ${shareButton(it)}
       <button class="btn ghost sm" id="exp">${icon('share', 16)}<span>출력하기</span></button>
       ${bookmarkBtn(it)}
       <button class="btn ghost sm danger" id="del" title="삭제">${icon('trash', 16)}</button>
@@ -156,6 +158,7 @@ export function renderEdit(root, id, q) {
   bindBookmark(root, it);
   bindComments(root, it, () => { ed.flush(); renderEdit(root, id, q); }, () => ch.title);
   root.querySelector('#del').onclick = () => deleteItem(it, '#/list/story');
+  bindShareButton(root, it);
   root.querySelector('#exp').onclick = async () => {
     ed.flush();
     const which = d.chapters.length > 1 ? await modal({

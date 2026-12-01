@@ -11,6 +11,7 @@ import { BUILTIN, FONT_LIMITS, getFont, uploadFont, deleteFont, deleteAllFonts }
 import * as Notify from '../notify.js';
 import * as Trpg from './trpg.js';
 import { isEmailAccount, isUnconfirmed, refreshUser, bindEmailActions } from '../email.js';
+import { sharesCardHTML, bindSharesCard } from '../share.js';
 
 // 마지막으로 백업 파일을 받은 날 (이 브라우저 기준)
 const BK_KEY = 'onote-last-backup';
@@ -72,6 +73,8 @@ export function renderSettings(root, opts) {
         <label class="check"><input type="checkbox" id="devcache" ${cacheEnabled() ? 'checked' : ''} ${rememberLogin?.() === false ? 'disabled' : ''}><span>이 기기에 기록 사본 저장 <span class="muted small">(다시 열 때 바뀐 것만 받아 빨라요. 로그아웃하면 지워져요. 여러 사람이 쓰는 컴퓨터라면 꺼두세요.)</span></span></label>
       </section>` : ''}
 
+      ${sharesCardHTML()}
+
       <section class="card set">
         <h3>${icon('archive', 18)} 백업 · 복원</h3>
         <div class="tip-box">${icon('lightbulb', 16)}<div><b>가끔 백업 파일을 받아두세요.</b> ${cloud ? '서버는 매일 자동 백업되지만, 사이트 전체를 되돌리는 용도라 내가 실수로 지운 기록 하나만 골라 살릴 수는 없어요. 한 달에 한 번쯤 또는 중요한 글을 많이 쓴 뒤에 받아두면 안심이에요.' : '체험 모드 기록은 이 브라우저에만 있어서, 브라우저 데이터를 지우면 함께 사라져요. 자주 받아두세요.'}<br><span class="muted small" id="bk-last">${lastBackupText()}</span></div></div>
@@ -127,6 +130,7 @@ export function renderSettings(root, opts) {
   $('#out') && ($('#out').onclick = signOut);
   $('#prof') && ($('#prof').onclick = () => editProfile?.());
   bindEmailActions(root, () => renderSettings(root, opts));
+  bindSharesCard(root);
   Trpg.bindSettingsCard(root, () => renderSettings(root, opts));
   // 다른 곳에서 확인 링크를 눌렀다면 상태를 새로 받아 다시 그림
   if (isUnconfirmed()) refreshUser().then(() => { if (!isUnconfirmed() && root.isConnected && location.hash.startsWith('#/settings')) renderSettings(root, opts); });

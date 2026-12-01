@@ -1,4 +1,4 @@
-// TRPG 탭 (유료 기능)
+// TRPG 탭 (지금은 모든 이용자에게 무료 — 서버 site_config.trpg_free. 끄면 아래 코드·이용권 방식으로 돌아감)
 // - 페어 폴더와 별개로 TRPG 자료만 모아두는 곳: 시나리오 모음 / TRPG 자료 모음 / 플레이 로그 모음
 // - 포스타입·투비컨티뉴드에서 산 코드를 입력하면 열림. 설정에서 메뉴에 안 보이게 숨길 수 있음
 // - 저장 공간은 기본 공간(1인당 할당량)과 따로 계산 (TRPG 전용 공간, 서버에서 강제)
@@ -32,11 +32,14 @@ export async function loadState() {
   return srv;
 }
 export const available = () => true;
+// 지금은 모든 이용자에게 무료 (서버 site_config.trpg_free). 서버 값을 아직 못 받았어도 무료로 보고 열어 둠
+export const isFree = () => (cloud() ? (srv ? srv.free !== false : true) : true);
 export function trpgState() {
   const t = settings().data.trpg || {};
-  if (!cloud()) return { unlocked: !!t.unlocked, hidden: !!t.hidden, at: t.at || '', expired: false, until: null, permanent: false, preview: true };
+  if (!cloud()) return { unlocked: isFree() || !!t.unlocked, hidden: !!t.hidden, at: t.at || '', expired: false, until: null, permanent: isFree(), preview: true, free: isFree() };
   const s = srv || {};
-  return { unlocked: !!s.active, hidden: !!t.hidden, at: s.since || '', expired: !!s.licensed && !s.active, until: s.until || null, permanent: !!s.active && !s.until, preview: false };
+  if (isFree()) return { unlocked: true, hidden: !!t.hidden, at: s.since || '', expired: false, until: null, permanent: true, preview: false, free: true };
+  return { unlocked: !!s.active, hidden: !!t.hidden, at: s.since || '', expired: !!s.licensed && !s.active, until: s.until || null, permanent: !!s.active && !s.until, preview: false, free: false };
 }
 // 기간이 끝나 읽기만 되는 상태
 const readOnly = () => cloud() && !trpgState().unlocked;
@@ -84,7 +87,7 @@ export function lockAgain() { updateSettings((d) => { d.trpg = { ...(d.trpg || {
 export function navGroup() {
   const st = trpgState();
   if (st.hidden) return null;
-  if (!st.unlocked && !st.expired) return { h: '#/trpg', ic: 'dices', n: 'TRPG', d: '유료 · 코드로 열기', lock: true };
+  if (!st.unlocked && !st.expired) return { h: '#/trpg', ic: 'dices', n: 'TRPG', d: '코드로 열기', lock: true };
   return { key: 'trpg', h: '#/trpg', ic: 'dices', n: 'TRPG', d: st.expired ? '이용 기간 끝남 · 읽기만 가능' : '시나리오 · 자료 · 플레이 로그', kids: [
     ['#/trpg/scenarios', 'book-marked', '시나리오 모음', ''],
     ['#/trpg/res', 'archive', 'TRPG 자료 모음', ''],
@@ -146,7 +149,7 @@ function shell(root, tab, right = '') {
     ${st.expired ? `<div class="warn-box trpg-exp">${icon('clock', 15)} 이용 기간이 끝났어요. 자료는 그대로 보관돼 있고 읽거나 지울 수는 있어요. <a href="#/settings">설정</a>에서 코드를 다시 등록하면 이어서 쓸 수 있어요.</div>` : ''}
     <div class="trpg-space" title="TRPG 자료는 기본 저장 공간과 따로 계산돼요">
       ${icon('hard-drive', 15)}<span>TRPG 전용 공간 <b>${usedText()}</b></span>
-      <i class="bar"><i style="width:${pct.toFixed(1)}%"></i></i><span class="muted small">기본 저장 공간과 따로 계산돼요${st.unlocked && !st.preview ? ` · 이용 기간 ${untilText(st.until)}` : ''}${st.preview ? ' · 체험 모드(이 브라우저에만 저장)' : ''}</span>
+      <i class="bar"><i style="width:${pct.toFixed(1)}%"></i></i><span class="muted small">기본 저장 공간과 따로 계산돼요${st.unlocked && !st.preview && !st.free ? ` · 이용 기간 ${untilText(st.until)}` : ''}${st.preview ? ' · 체험 모드(이 브라우저에만 저장)' : ''}</span>
     </div>
     <div class="tabs">
       <a class="tab ${tab === 'scenarios' ? 'on' : ''}" href="#/trpg/scenarios">${icon('book-marked', 16)} 시나리오 모음 <span class="muted">${items(T.scn).length || ''}</span></a>
@@ -205,6 +208,14 @@ function renderLocked(root) {
 // 설정 화면 카드
 export function settingsCardHTML() {
   const st = trpgState();
+  if (st.free) {
+    return `<section class="card set" id="trpg-set">
+    <h3>${icon('dices', 18)} TRPG 탭 <span class="chip ok">무료</span></h3>
+    <p class="muted small">시나리오·TRPG 자료·플레이 로그를 따로 모으는 탭이에요. 지금은 <b>모든 이용자가 코드 없이</b> 쓸 수 있어요. TRPG 자료는 기본 저장 공간과 따로 기록 <b>${mb(LOCAL_LIMITS.db)}MB</b> · 사진 <b>${mb(LOCAL_LIMITS.img)}MB</b>를 써요.${st.preview ? ' 체험 모드에서는 이 브라우저에만 저장돼요.' : ''}</p>
+    <p><span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">TRPG 전용 공간 ${usedText()}</span></p>
+    <label class="check"><input type="checkbox" id="ts-show" ${st.hidden ? '' : 'checked'}><span>메뉴에 TRPG 탭 보이기 <span class="muted small">(끄면 메뉴에서 사라지고, 기존 기능만 깔끔하게 쓸 수 있어요. 자료는 지워지지 않아요.)</span></span></label>
+  </section>`;
+  }
   const status = st.unlocked
     ? `<span class="chip ok">${icon('circle-check', 12)} 사용 중</span> <span class="muted small">${st.preview ? '체험 모드 미리보기' : `이용 기간 ${untilText(st.until)}`} · TRPG 전용 공간 ${usedText()}</span>`
     : st.expired ? `<span class="chip warn">${icon('clock', 12)} 이용 기간 끝남</span> <span class="muted small">${st.until ? `${new Date(st.until).toLocaleDateString('ko-KR')}에 끝났어요. ` : ''}자료는 그대로 있어요.</span>`

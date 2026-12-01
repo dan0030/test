@@ -345,7 +345,7 @@ export function importAll(json, { replace = false } = {}) {
   if (!json || !Array.isArray(json.items)) throw new Error('올바른 O-note 백업 파일이 아니에요.');
   // TRPG 기록도 불러옴: 계정에 이용권이 없으면 서버가 거절하지만, flush()가 TRPG를 따로 묶어 보내서
   // 다른 기록 저장은 막히지 않고 TRPG만 '이용권 필요' 상태로 남음
-  const valid = ['folder', 'character', 'world', 'story', 'plot', 'memo', 'idea', 'settings', 'trpg-scn', 'trpg-res', 'trpg-log'];
+  const valid = ['folder', 'character', 'world', 'story', 'plot', 'memo', 'idea', 'settings', 'trpg-scn', 'trpg-res', 'trpg-log', 'ssul'];
   if (replace) [...store.items.keys()].forEach((id) => { store.items.delete(id); store.deleted.add(id); });
   let n = 0;
   for (const it of json.items) {

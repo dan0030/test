@@ -194,6 +194,7 @@ export const TYPES = {
   story: { label: '연성', icon: 'book-open', desc: '회차별 글 쓰기와 E북 보기' },
   plot: { label: '플롯·타임라인', icon: 'git-commit-vertical', desc: '사건 순서와 시간축 점검' },
   memo: { label: '메모', icon: 'sticky-note', desc: '짧은 메모와 아이디어' },
+  ssul: { label: '썰', icon: 'scroll-text', desc: '토글로 정리한 썰 백업' },
 };
 
 export const COLORS = ['#f2a7b8', '#f6c28b', '#f3e08a', '#a8d8a0', '#8fcfe0', '#a9b6f2', '#c9a7f0', '#d0d0d0'];
