@@ -9,6 +9,7 @@ import { icon, esc, emptyState, modal, toast, confirmBox, pickFile, imgAttrs, bg
 import { saveImage } from '../images.js';
 import { pageHead } from '../common.js';
 import { CONFIG } from '../config.js';
+import { msgBody, scopeCss, storeHtml, collectCss } from '../logfmt.js';
 
 export const PREVIEW_CODE = 'TRPG-PREVIEW-2026';
 const LOCAL_LIMITS = { db: 20 * 1024 * 1024 }; // 서버 한도(onote_limits)와 같게
@@ -504,7 +505,8 @@ async function bulk(files, make, kind) {
 
 // ================= 플레이 로그 =================
 // ---- 로그 파일 읽기: 코코포리아(HTML) · 롤20(채팅 기록 HTML) · 그 밖의 텍스트 ----
-// 파일 속 스크립트·스타일은 쓰지 않고 '누가 · 무엇을 말했는지'만 뽑아 저장 (안전 + 용량 절약)
+// '누가 · 무엇을 말했는지'를 뽑고, 꾸밈(HTML·CSS·이미지)은 정리해서 함께 보관 → 볼 때 적용된 모습으로 (logfmt.js)
+// 스크립트·이벤트 속성 등 위험한 것은 읽을 때와 볼 때 두 번 걸러냄
 const DICE_RE = /^(\/r(oll)?\s|CCB?<?=|CC\(|SCCB|\d*[dD]\d+|SAN|choice|RES\(|x\d+\s)|[＞>]\s*(成功|失敗|성공|실패|스페셜|펌블|크리티컬|\d+)/;
 const lineText = (el) => {
   const c = el.cloneNode(true);
@@ -513,9 +515,13 @@ const lineText = (el) => {
 };
 export function parseLog(text) {
   const out = { source: 'text', msgs: [] };
-  if (/<\w+[\s>]/.test(text)) {
+  // 온전한 HTML 문서일 때만 HTML 로 읽음. 텍스트 로그 속 <span style…> 같은 꾸밈 코드는 그대로 두고 볼 때 적용
+  if (/<(!doctype|html|body|head)\b/i.test(text) || /<div[^>]*class="[^"]*\bmessage\b/i.test(text) || /<p[^>]*>\s*<span/i.test(text)) {
     const doc = new DOMParser().parseFromString(text, 'text/html');
-    doc.querySelectorAll('script,style').forEach((x) => x.remove());
+    doc.querySelectorAll('script,noscript,template,iframe,object,embed').forEach((x) => x.remove());
+    const css = collectCss(doc);
+    if (css.trim()) out.css = css;
+    doc.querySelectorAll('style').forEach((x) => x.remove());
     const r20 = doc.querySelectorAll('div.message');
     if (r20.length) {
       out.source = 'roll20';
@@ -530,7 +536,8 @@ export function parseLog(text) {
         if (!t || /^→\s*$/.test(t)) return;
         t = t.replace(/\s+→\s+/, ' → ');
         const k = roll ? 'roll' : m.classList.contains('desc') ? 'desc' : m.classList.contains('emote') ? 'emote' : 'say';
-        out.msgs.push({ n: k === 'desc' ? '' : who, t, k, tab: '' });
+        const h = roll ? '' : storeHtml(c);
+        out.msgs.push({ n: k === 'desc' ? '' : who, t, k, tab: '', ...(h ? { h } : {}) });
       });
       return out;
     }
@@ -543,7 +550,8 @@ export function parseLog(text) {
         const n = (sp.length >= 3 ? sp[1] : sp[0]).textContent.trim();
         const t = lineText(sp[sp.length - 1]);
         const color = (p.getAttribute('style') || '').match(/color:\s*(#[0-9a-f]{3,8})/i)?.[1] || '';
-        if (t) out.msgs.push({ n, t, c: color, tab, k: DICE_RE.test(t) ? 'roll' : 'say' });
+        const h = storeHtml(sp[sp.length - 1]);
+        if (t) out.msgs.push({ n, t, c: color, tab, k: DICE_RE.test(t) ? 'roll' : 'say', ...(h ? { h } : {}) });
       });
       return out;
     }
@@ -551,7 +559,7 @@ export function parseLog(text) {
   }
   text.split(/\r?\n/).forEach((line) => {
     const l = line.trim(); if (!l) return;
-    const m = l.match(/^(?:\[(.+?)\]\s*)?([^:：]{1,30})\s*[:：]\s*(.+)$/);
+    const m = l.match(/^(?:\[(.+?)\]\s*)?([^:：<>]{1,30})\s*[:：]\s*(.+)$/);
     if (m) out.msgs.push({ n: m[2].trim(), t: m[3], tab: m[1] || '', k: DICE_RE.test(m[3]) ? 'roll' : 'say' });
     else if (out.msgs.length && !/^\[/.test(l)) out.msgs.push({ n: '', t: l, k: 'desc', tab: '' });
   });
@@ -699,7 +707,7 @@ async function editLog(it, seed = {}) {
   });
   if (!res) return null;
   if (it) { update(it.id, res); if (res.pwHash !== d.pwHash) unlockedLogs.delete(it.id); toast('저장했어요', 'ok'); return it.id; }
-  const n = create(T.log, { ...res, source: seed.source || '', file: seed.file || '', msgs: seed.msgs || [] });
+  const n = create(T.log, { ...res, source: seed.source || '', file: seed.file || '', msgs: seed.msgs || [], ...(seed.css ? { css: seed.css } : {}) });
   unlockedLogs.add(n.id);
   toast('로그를 저장했어요', 'ok');
   return n.id;
@@ -724,15 +732,20 @@ async function askPassword(l) {
 // 이름별 색 (로그에 색이 없을 때)
 const PALETTE = ['#7b6cf6', '#e0607e', '#2f9e6b', '#d08a00', '#3a8fd6', '#b05cc6', '#c2643a', '#4a9c9c'];
 const nameColor = (n, map) => { if (!map.has(n)) map.set(n, PALETTE[map.size % PALETTE.length]); return map.get(n); };
-function msgsHTML(msgs, tabFilter = '') {
+// 로그 본문 (꾸밈 적용). 로그 CSS 는 이 상자 안에만 먹도록 범위를 좁혀 <style> 로 함께 넣음
+function msgsHTML(msgs, tabFilter = '', d = {}, id = '') {
   const colors = new Map();
-  return msgs.filter((m) => !tabFilter || (m.tab || 'main') === tabFilter).map((m) => {
+  const css = [d.css || ''];
+  const body = msgs.filter((m) => !tabFilter || (m.tab || 'main') === tabFilter).map((m) => {
     const c = /^#[0-9a-f]{3,8}$/i.test(m.c || '') && !/^#(0{3}|0{6}|fff|ffffff)$/i.test(m.c) ? m.c : nameColor(m.n || '-', colors);
-    if (m.k === 'desc') return `<div class="lm desc">${esc(m.t).replace(/\n/g, '<br>')}</div>`;
+    const html = msgBody(m, css);
+    if (m.k === 'desc') return `<div class="lm desc">${html}</div>`;
     return `<div class="lm ${m.k === 'roll' ? 'roll' : ''} ${m.k === 'emote' ? 'emote' : ''} ${m.tab && m.tab !== 'main' ? 'lm-side' : ''}">
       ${m.tab && m.tab !== 'main' ? `<span class="lm-tab">${esc(m.tab)}</span>` : ''}<b class="lm-n" style="color:${c}">${esc(m.n || '')}</b>
-      <span class="lm-t">${m.k === 'roll' ? icon('dices', 13) : ''}${esc(m.t).replace(/\n/g, '<br>')}</span></div>`;
+      <span class="lm-t">${m.k === 'roll' ? icon('dices', 13) : ''}${html}</span></div>`;
   }).join('');
+  const style = id ? scopeCss(css.join('\n'), `.lgx[data-lgs="${CSS.escape(id)}"]`) : '';
+  return `${style ? `<style>${style}</style>` : ''}${body}`;
 }
 function logMetaHTML(d) {
   const scn = d.scenarioId && get(d.scenarioId);
@@ -763,7 +776,7 @@ async function renderLog(root, id) {
       ${logMetaHTML(d)}
       ${ser.length > 1 ? `<nav class="ser-nav">${idx > 0 ? `<a class="btn ghost sm" href="#/trpg/log/${ser[idx - 1].id}">${icon('chevron-left', 14)} ${esc(ser[idx - 1].data.series.no || '')}화</a>` : '<span></span>'}<a class="muted small" href="#/trpg/series/${encodeURIComponent(d.series.name)}">${icon('layers', 13)} ${esc(d.series.name)} · ${idx + 1}/${ser.length} · 이어서 보기</a>${idx < ser.length - 1 ? `<a class="btn ghost sm" href="#/trpg/log/${ser[idx + 1].id}">${esc(ser[idx + 1].data.series.no || '')}화 ${icon('chevron-right', 14)}</a>` : '<span></span>'}</nav>` : ''}
       ${tabs.length > 1 ? `<div class="seg" id="lg-tabs"><button class="${!tab ? 'on' : ''}" data-t="">전체</button>${tabs.map((t) => `<button class="${tab === t ? 'on' : ''}" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
-      <section class="log-view card">${(d.msgs || []).length ? msgsHTML(d.msgs, tab) : '<p class="muted center">로그 내용이 없어요. 로그 파일을 올리면 여기에 보여요.</p>'}</section>
+      <section class="log-view card lgx" data-lgs="${esc(id)}">${(d.msgs || []).length ? msgsHTML(d.msgs, tab, d, id) : '<p class="muted center">로그 내용이 없어요. 로그 파일을 올리면 여기에 보여요.</p>'}</section>
       <section class="card log-review">
         <h3>${icon('pen-line', 16)} 후기</h3>
         <textarea class="input" id="lg-rv" rows="4" ${readOnly() ? 'readonly' : ''} placeholder="세션 후기, 기억에 남는 장면, 다음에 하고 싶은 것…">${esc(d.review || '')}</textarea>
@@ -791,7 +804,7 @@ async function renderSeries(root, name) {
         return `<section class="ser-ep" id="ep-${l.id}">
           <h2 class="ep-h"><span>${esc(l.data.series.no || '')}화</span> ${esc(l.data.title)} <a class="muted small" href="#/trpg/log/${l.id}">${icon('arrow-right', 13)} 이 화만 보기</a></h2>
           ${locked ? `<div class="empty">${icon('lock', 28)}<p>비밀번호가 걸린 회차예요.</p><button class="btn primary sm" data-unlock="${l.id}">${icon('lock-open', 14)} 비밀번호 입력</button></div>`
-          : `${logMetaHTML(l.data)}<div class="log-view card">${msgsHTML(l.data.msgs || [])}</div>${l.data.review ? `<div class="card log-review"><h3>${icon('pen-line', 15)} 후기</h3><p>${esc(l.data.review).replace(/\n/g, '<br>')}</p></div>` : ''}`}
+          : `${logMetaHTML(l.data)}<div class="log-view card lgx" data-lgs="${esc(l.id)}">${msgsHTML(l.data.msgs || [], '', l.data, l.id)}</div>${l.data.review ? `<div class="card log-review"><h3>${icon('pen-line', 15)} 후기</h3><p>${esc(l.data.review).replace(/\n/g, '<br>')}</p></div>` : ''}`}
         </section>`;
       }).join('')}`;
     root.querySelectorAll('[data-unlock]').forEach((b) => (b.onclick = async () => { if (await askPassword(get(b.dataset.unlock))) draw(); }));
