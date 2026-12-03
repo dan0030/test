@@ -635,7 +635,16 @@
     return (d === 1 ? 'margin:.9em 0 2.2em;' : 'margin:.75em 0 1.6em;') + 'line-height:' + LH + ';';
   }
 
-  function renderChapters(nodes, prefix, depth, ctx) {
+  /* 본문이 비었는지: 글자도, 그림·표 같은 내용도 없으면 빈 챕터 */
+  function isEmptyBody(html) {
+    var s = String(html || '');
+    if (/<(img|video|audio|iframe|table|hr|svg|canvas|object|embed)\b/i.test(s)) return false;
+    return !s.replace(/<[^>]*>/g, '').replace(/&nbsp;|&#160;|&#x200b;|&ZeroWidthSpace;|[\u00a0\u200b\ufeff]/gi, '').trim();
+  }
+
+  /* tightFirst: 바로 위 챕터 본문이 비어 있을 때, 첫 하위 챕터를 제목 바로 아래에 붙임 */
+  function renderChapters(nodes, prefix, depth, ctx, tightFirst) {
+    var prevTight = !!tightFirst;
     return nodes.map(function (ch, i) {
       var num = prefix ? prefix + '.' + (i + 1) : String(i + 1);
       var id = ctx.docId + '-s' + num.replace(/\./g, '_');
@@ -644,7 +653,12 @@
 
       var title = ctx.inline(ch.title || '');
       var body = ctx.pipe(ch.body || '');
-      var kids = (ch.children && ch.children.length) ? renderChapters(ch.children, num, depth + 1, ctx) : '';
+      /* 보기·내보내기에서 내용 없는 챕터는 본문 칸과 여백을 빼서 다음 제목이 바로 이어지게 함 (편집 화면은 입력 칸 유지) */
+      var empty = !ctx.editable && isEmptyBody(ch.body);
+      var hasKids = !!(ch.children && ch.children.length);
+      var kids = hasKids ? renderChapters(ch.children, num, depth + 1, ctx, empty) : '';
+      var top = prevTight ? '.35em' : (depth === 1 ? '2.1em' : '1.5em');
+      prevTight = empty && !hasKids;
 
       var open = ctx.editable ? true : !ch.collapsed;
       var chevron = chev('#98a1a9', d === 1 ? '.5em' : '.55em');
@@ -655,18 +669,22 @@
       var titleHtml = '<span class="nw-ch-title"' + (ctx.editable ? ' contenteditable="true" data-ch="' + attr(ch.id) + '"' : '') +
         ' style="flex:1 1 auto;min-width:0;outline:0;">' + title + '</span>';
 
-      return '<div style="margin:' + (depth === 1 ? '2.1em' : '1.5em') + ' 0 0;line-height:' + LH + ';"' + (ctx.editable ? ' data-chapter="' + attr(ch.id) + '"' : '') + '>' +
+      var inner = !empty
+        ? '<div style="' + secBodyStyle(d) + '">' +
+            '<div class="nw-body"' + (ctx.editable ? ' contenteditable="true" data-ch="' + attr(ch.id) + '"' : '') +
+              ' style="outline:0;min-height:1.9em;padding:0;margin:0;line-height:' + LH + ';">' + body + '</div>' +
+            kids +
+          '</div>'
+        : hasKids ? '<div style="margin:0 0 ' + (d === 1 ? '2.2em' : '1.6em') + ';line-height:' + LH + ';">' + kids + '</div>' : '';
+
+      return '<div style="margin:' + top + ' 0 0;line-height:' + LH + ';"' + (ctx.editable ? ' data-chapter="' + attr(ch.id) + '"' : '') + '>' +
                '<details class="nw-sec"' + (open ? ' open' : '') + ' id="' + attr(id) + '" style="margin:0;">' +
                  '<summary class="nw-h" style="' + headStyle(d, ctx.T, ctx.editable) + '">' +
                    chevron +
                    '<span style="flex:0 0 auto;color:' + ctx.T.heading.num + ';font-weight:800;">' + num + '.</span>' +
                    titleHtml + edit +
                  '</summary>' +
-                 '<div style="' + secBodyStyle(d) + '">' +
-                   '<div class="nw-body"' + (ctx.editable ? ' contenteditable="true" data-ch="' + attr(ch.id) + '"' : '') +
-                     ' style="outline:0;min-height:1.9em;padding:0;margin:0;line-height:' + LH + ';">' + body + '</div>' +
-                   kids +
-                 '</div>' +
+                 inner +
                '</details>' +
              '</div>';
     }).join('');
