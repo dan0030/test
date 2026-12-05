@@ -38,6 +38,7 @@ const ERR = {
   room_bad_nick: '닉네임을 적어 주세요.',
   room_deadline_limit: '마감은 300개까지 등록할 수 있어요.',
   room_todo_limit: '하루 투두는 50개까지 쓸 수 있어요.',
+  room_routine_limit: '반복 일정(루틴)은 30개까지 만들 수 있어요.',
   room_chat_slow: '채팅을 너무 빨리 보내고 있어요. 잠깐 쉬었다가 보내 주세요.',
   room_chat_empty: '보낼 내용을 적어 주세요.',
   room_folder_too_big: '작업실 자료가 너무 커요.',
@@ -406,9 +407,12 @@ async function tabDeadline(body, room, ctx) {
 }
 
 // ----- 매일 투두 -----
+const DOWS = ['일', '월', '화', '수', '목', '금', '토'];
 async function tabTodo(body, room, ctx, q) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(q.get('d') || '') ? q.get('d') : today();
   const href = (d) => `#/room/${esc(room.id)}?tab=todo${d === today() ? '' : `&d=${d}`}`;
+  // 반복 일정(루틴) 입력 상태: 켜짐 여부, 요일(0=일), 쓰던 글
+  let rep = false; let dows = [0, 1, 2, 3, 4, 5, 6]; let draft = '';
   const load = async () => {
     let list;
     try { list = await rpc('room_todos', { p_room: room.id, p_day: day }); } catch (e) { body.innerHTML = emptyState('cloud-off', '투두를 불러오지 못했어요', errMsg(e)); return; }
@@ -417,10 +421,11 @@ async function tabTodo(body, room, ctx, q) {
     const others = new Map();
     list.filter((t) => !t.mine).forEach((t) => { if (!others.has(t.nick)) others.set(t.nick, []); others.get(t.nick).push(t); });
     const prog = (ts) => `<span class="muted small">${ts.filter((t) => t.done).length}/${ts.length}</span>`;
-    const item = (t, edit) => `<li class="td-row ${t.done ? 'done' : ''}" data-id="${esc(t.id)}">
+    const dowText = (ds) => (!ds || !ds.length ? '매일' : ds.map((d) => DOWS[d]).join('·'));
+    const item = (t, edit) => `<li class="td-row ${t.done ? 'done' : ''} ${t.routine ? 'td-rt' : ''}" data-id="${esc(t.id)}" ${t.routine ? 'data-routine' : ''}>
         <label class="dl-check"><input type="checkbox" ${edit ? 'data-tick' : 'disabled'} ${t.done ? 'checked' : ''} aria-label="완료"><span></span></label>
-        <span class="td-t">${esc(t.body)}</span>
-        ${edit ? `<button type="button" class="icon-btn sm danger" data-del aria-label="지우기" title="지우기">${icon('x', 14)}</button>` : ''}
+        <span class="td-t">${esc(t.body)}${t.routine ? ` <span class="td-rep" title="반복 일정 (${dowText(t.dows)})">${icon('repeat', 12)} ${dowText(t.dows)}</span>` : ''}</span>
+        ${edit ? `<button type="button" class="icon-btn sm danger" data-del aria-label="${t.routine ? '루틴 그만두기' : '지우기'}" title="${t.routine ? '루틴 그만두기' : '지우기'}">${icon('x', 14)}</button>` : ''}
       </li>`;
     body.innerHTML = `
       <div class="td-nav">
@@ -432,23 +437,52 @@ async function tabTodo(body, room, ctx, q) {
       <div class="td-grid">
         <section class="td-card card td-me"><h3>${icon('user', 16)} 나 (${esc(room.nick)}) ${prog(mine)}</h3>
           <ul class="td-list">${mine.map((t) => item(t, true)).join('')}</ul>
-          <form id="td-add" class="td-add"><input class="input" name="b" maxlength="200" placeholder="할 일을 적고 Enter" autocomplete="off"><button class="btn primary sm" aria-label="추가">${icon('plus', 16)}</button></form>
+          <form id="td-add" class="td-add-wrap">
+            <div class="td-add"><input class="input" name="b" maxlength="200" placeholder="${rep ? '매일 할 루틴을 적고 Enter' : '할 일을 적고 Enter'}" autocomplete="off"><button class="btn primary sm" aria-label="추가">${icon('plus', 16)}</button></div>
+            <div class="td-rep-row">
+              <button type="button" class="btn ghost sm ${rep ? 'on' : ''}" id="td-rep" aria-pressed="${rep}">${icon('repeat', 14)} 반복 일정(루틴)${rep ? ' 켜짐' : ''}</button>
+              ${rep ? `<span class="td-dows" role="group" aria-label="반복 요일">${DOWS.map((n, i) => `<label class="td-dow"><input type="checkbox" value="${i}" ${dows.includes(i) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</span>` : ''}
+            </div>
+            ${rep ? `<p class="muted small">${icon('info', 12)} ${day === today() ? '오늘' : dayText(day)}부터 고른 요일마다 목록에 나와요. 체크는 날마다 따로 해요.</p>` : ''}
+          </form>
         </section>
         ${[...others].map(([nick, ts]) => `<section class="td-card card"><h3>${icon('user', 16)} ${esc(nick)} ${prog(ts)}</h3><ul class="td-list">${ts.map((t) => item(t, false)).join('')}</ul></section>`).join('')}
       </div>
       ${others.size ? '' : '<p class="muted small">다른 참여자가 이 날 쓴 투두는 여기에 함께 보여요.</p>'}`;
-    const inp = body.querySelector('#td-add input');
+    const inp = body.querySelector('#td-add input[name="b"]');
+    body.querySelector('#td-rep').onclick = () => { draft = inp.value; rep = !rep; load().then(() => body.querySelector('#td-add input[name="b"]')?.focus()); };
+    inp.value = draft;
+    body.querySelectorAll('.td-dow input').forEach((c) => c.addEventListener('change', () => {
+      dows = [...body.querySelectorAll('.td-dow input:checked')].map((x) => +x.value);
+    }));
     body.querySelector('#td-add').onsubmit = async (e) => {
       e.preventDefault();
       const b = inp.value.trim(); if (!b) return;
+      if (rep && !dows.length) { toast('반복할 요일을 하나 이상 골라 주세요', 'error'); return; }
       inp.disabled = true;
-      try { await rpc('room_todo_add', { p_room: room.id, p_day: day, p_body: b }); await load(); body.querySelector('#td-add input')?.focus(); } catch (er) { toast(errMsg(er), 'error'); inp.disabled = false; }
+      try {
+        if (rep) await rpc('room_routine_add', { p_room: room.id, p_day: day, p_body: b, p_dows: dows.length === 7 ? [] : dows });
+        else await rpc('room_todo_add', { p_room: room.id, p_day: day, p_body: b });
+        draft = ''; await load(); body.querySelector('#td-add input[name="b"]')?.focus();
+      } catch (er) { toast(errMsg(er), 'error'); inp.disabled = false; }
     };
     body.querySelectorAll('[data-tick]').forEach((c) => c.addEventListener('change', async () => {
-      try { await rpc('room_todo_set', { p_id: c.closest('[data-id]').dataset.id, p_body: null, p_done: c.checked }); c.closest('li').classList.toggle('done', c.checked); load(); } catch (er) { toast(errMsg(er), 'error'); }
+      const li = c.closest('[data-id]');
+      try {
+        if (li.hasAttribute('data-routine')) await rpc('room_routine_check', { p_id: li.dataset.id, p_day: day, p_done: c.checked });
+        else await rpc('room_todo_set', { p_id: li.dataset.id, p_body: null, p_done: c.checked });
+        li.classList.toggle('done', c.checked); load();
+      } catch (er) { toast(errMsg(er), 'error'); }
     }));
     body.querySelectorAll('.td-me [data-del]').forEach((b) => b.addEventListener('click', async () => {
-      try { await rpc('room_todo_delete', { p_id: b.closest('[data-id]').dataset.id }); load(); } catch (er) { toast(errMsg(er), 'error'); }
+      const li = b.closest('[data-id]');
+      try {
+        if (li.hasAttribute('data-routine')) {
+          if (!(await confirmBox(`이 루틴을 ${day === today() ? '오늘' : dayText(day)}부터 그만둘까요? 지난 날의 체크 기록은 남아요.`, '그만두기', true))) return;
+          await rpc('room_routine_stop', { p_id: li.dataset.id, p_day: day });
+        } else await rpc('room_todo_delete', { p_id: li.dataset.id });
+        load();
+      } catch (er) { toast(errMsg(er), 'error'); }
     }));
   };
   body.innerHTML = '<p class="muted">불러오는 중…</p>';
