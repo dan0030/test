@@ -4,6 +4,7 @@
 // - 마감 트래커 · 매일 투두 · 채팅
 // 데이터는 모두 서버 함수(RPC)로만 주고받음 (supabase/migration_rooms.sql)
 import { store } from '../store.js';
+import * as Notify from '../notify.js';
 import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce, TYPES } from '../ui.js';
 import { pageHead } from '../common.js';
 import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
@@ -40,6 +41,8 @@ const ERR = {
   room_deadline_limit: '마감은 300개까지 등록할 수 있어요.',
   room_todo_limit: '하루 투두는 50개까지 쓸 수 있어요.',
   room_routine_limit: '반복 일정(루틴)은 30개까지 만들 수 있어요.',
+  room_plan_limit: '진행 계획은 50개까지 적을 수 있어요.',
+  room_deadline_not_found: '마감을 찾을 수 없어요. 다른 참여자가 지웠을 수 있어요.',
   room_chat_slow: '채팅을 너무 빨리 보내고 있어요. 잠깐 쉬었다가 보내 주세요.',
   room_chat_empty: '보낼 내용을 적어 주세요.',
   room_folder_too_big: '작업실 자료가 너무 커요.',
@@ -51,6 +54,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dayDiff = (s) => Math.round((new Date(`${s}T12:00:00`) - new Date(`${today()}T12:00:00`)) / 86400000);
 const dLabel = (n) => (n === 0 ? 'D-DAY' : n > 0 ? `D-${n}` : `D+${-n}`);
+const shortDay = (s) => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
 const dayText = (s) => { const d = new Date(`${s}T12:00:00`); return d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }); };
 const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
 const VIS = { public: ['globe', '공개', '참여자 모두 볼 수 있어요'], private: ['eye-off', '비공개', '나만 볼 수 있어요'], password: ['lock', '비밀번호', '비밀번호를 아는 참여자만 볼 수 있어요'] };
@@ -75,6 +79,55 @@ export async function refreshRoomBadge() {
     const n = (rooms || []).reduce((a, r) => a + (+r.unread || 0), 0);
     document.querySelectorAll('[data-room-badge]').forEach((b) => { b.textContent = n > 99 ? '99+' : String(n); b.hidden = !n; });
   } catch { /* 조용히 */ }
+}
+
+// ---------------- 채팅 알림 ----------------
+// O-note가 열려 있는 동안(다른 화면·다른 탭에 있어도) 15초마다 새 메시지를 확인해서 알려줌
+// 알림을 끈 채팅방, 이미 읽은 메시지, 지금 보고 있는 채팅은 알리지 않음
+const CHAT_KEY = () => `onote-chat-last:${store.user?.id || ''}`;
+let chatTimer = null;
+const viewingChat = (it) => {
+  if (document.visibilityState !== 'visible') return false;
+  const h = location.hash;
+  if (!h.startsWith(`#/room/${it.room}?`) || !/[?&]tab=chat\b/.test(h)) return false;
+  const w = (h.match(/[?&]with=([^&]+)/) || [])[1] || null;
+  return it.dm ? w === it.user : !w;
+};
+async function chatTick() {
+  if (!cloud() || !store.user) return;
+  const run = async () => {
+    const key = CHAT_KEY();
+    const after = +(localStorage.getItem(key) || 0) || null;
+    let r;
+    try { r = await rpc('room_chat_new', { p_after: after }); } catch { return; }
+    if (r?.max != null && (!after || r.max >= after)) localStorage.setItem(key, String(r.max));
+    if (!after) return; // 처음엔 위치만 기억
+    const items = (r?.items || []).filter((it) => !viewingChat(it));
+    if (!items.length) return;
+    refreshRoomBadge();
+    // 같은 채팅방 메시지는 하나로 묶어서
+    const groups = new Map();
+    items.forEach((it) => { const k = `${it.room}:${it.dm ? it.user : 'all'}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); });
+    const quiet = document.visibilityState === 'visible' && document.hasFocus();
+    let shown = 0;
+    for (const [k, list] of groups) {
+      const last = list[list.length - 1];
+      const title = `${last.room_name} · ${last.dm ? `${last.nick} (1:1)` : '전체 채팅'}`;
+      const text = list.length > 1 ? `${last.nick}: ${last.body} 외 ${list.length - 1}개` : `${last.nick}: ${last.body}`;
+      const hash = `#/room/${last.room}?tab=chat${last.dm ? `&with=${last.user}` : ''}`;
+      if (shown++ >= 3) break;
+      // 화면을 보고 있으면 화면 안 알림, 아니면 기기 알림 (알림을 켠 경우)
+      if (quiet || !(await Notify.showNow(`💬 ${title}`, text, `onote-chat:${k}`, hash))) toast(`💬 ${title} · ${text}`, 'info');
+    }
+  };
+  // 여러 탭이 열려 있어도 한 번만 알리도록
+  if (navigator.locks?.request) await navigator.locks.request('onote-chat', run); else await run();
+}
+export function startChatWatch() {
+  if (!cloud() || chatTimer) return;
+  chatTick();
+  chatTimer = setInterval(chatTick, 15000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') chatTick(); });
 }
 
 // ---------------- 작업실 목록 ----------------
@@ -363,13 +416,57 @@ export async function postSettings(p) {
 }
 
 // ----- 마감 트래커 -----
+const PLAN_ST = { todo: ['circle', '시작 전'], doing: ['loader', '진행 중'], done: ['circle-check', '완료'] };
 async function tabDeadline(body, room, ctx) {
+  const opened = new Set(); // 참여자별 진행을 펼쳐 둔 마감
+  let focusAdd = null; // 다시 그린 뒤 입력칸에 포커스를 돌려줄 마감
+  // 참여자별 진행 계획 (각자 자기 것만 고침)
+  const planHtml = (d) => {
+    const mineP = d.plans.find((p) => p.mine);
+    const noPlan = room.members.filter((m) => !d.plans.some((p) => p.user === m.id));
+    const card = (p) => {
+      const items = p.items || [];
+      const nDone = items.filter((x) => x.done).length;
+      const pct = items.length ? Math.round((nDone / items.length) * 100) : p.status === 'done' ? 100 : 0;
+      const [sic, slabel] = PLAN_ST[p.status] || PLAN_ST.todo;
+      return `<section class="pl-card ${p.mine ? 'mine' : ''}" data-plan-of="${esc(d.id)}">
+        <header><b>${esc(p.nick)}${p.mine ? ' (나)' : ''}</b>
+          ${p.mine ? `<select class="input pl-st" data-pl-st aria-label="내 진행 상태">${Object.entries(PLAN_ST).map(([k, [, l]]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`
+    : `<span class="chip pl-chip ${esc(p.status)}">${icon(sic, 12)} ${slabel}</span>`}
+          <span class="grow"></span><span class="muted small">${items.length ? `${nDone}/${items.length}` : ''}</span></header>
+        <div class="pl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+        ${items.length ? `<ul class="pl-items">${items.map((x) => {
+    const n = x.d ? dayDiff(x.d) : null;
+    return `<li class="${x.done ? 'done' : ''}" data-pi="${esc(x.id)}">
+            <label class="dl-check"><input type="checkbox" ${p.mine ? 'data-pi-tick' : 'disabled'} ${x.done ? 'checked' : ''} aria-label="완료"><span></span></label>
+            <span class="pl-t">${esc(x.t)}</span>
+            ${x.d ? `<span class="pl-d ${!x.done && n < 0 ? 'over' : !x.done && n <= 2 ? 'soon' : ''}" title="${dayText(x.d)}">${shortDay(x.d)}</span>` : ''}
+            ${p.mine ? `<button type="button" class="icon-btn sm danger" data-pi-del aria-label="지우기">${icon('x', 13)}</button>` : ''}
+          </li>`;
+  }).join('')}</ul>` : `<p class="muted small">${p.mine ? '아래에 할 일과 날짜를 적어 계획을 세워 보세요.' : '아직 세부 계획이 없어요.'}</p>`}
+        ${p.mine ? `<form class="pl-add" data-pl-add="${esc(d.id)}"><input class="input" name="t" maxlength="200" placeholder="할 일 (예: 콘티 완성)" autocomplete="off"><input class="input" type="date" name="d" value="" max="${esc(d.due)}" aria-label="날짜 (선택)"><button class="btn primary sm" aria-label="추가">${icon('plus', 15)}</button></form>
+          <button type="button" class="btn ghost sm danger pl-clear" data-pl-clear>${icon('trash', 13)} 내 계획 지우기</button>` : ''}
+      </section>`;
+    };
+    return `<div class="dl-plans">
+      ${d.plans.map(card).join('')}
+      ${mineP ? '' : `<button type="button" class="btn ghost pl-new" data-pl-new>${icon('plus', 15)} 내 진행 계획 만들기</button>`}
+      ${noPlan.filter((m) => !m.me).length ? `<p class="muted small">${icon('info', 12)} 아직 계획 없음: ${noPlan.filter((m) => !m.me).map((m) => esc(m.nick)).join(', ')}</p>` : ''}
+    </div>`;
+  };
   const load = async () => {
     let list;
     try { list = await rpc('room_deadlines', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '마감을 불러오지 못했어요', errMsg(e)); return; }
     if (!ctx.alive) return;
+    list.forEach((d) => { d.plans = d.plans || []; });
     const open = list.filter((d) => !d.done);
     const done = list.filter((d) => d.done);
+    // 버튼에 보일 요약: 완료한 사람 / 계획 세운 사람
+    const planSummary = (d) => {
+      if (!d.plans.length) return '진행';
+      const fin = d.plans.filter((p) => p.status === 'done').length;
+      return `진행 ${fin}/${d.plans.length}`;
+    };
     const row = (d) => {
       const n = dayDiff(d.due);
       const cls = d.done ? 'done' : n < 0 ? 'over' : n <= 3 ? 'soon' : '';
@@ -377,9 +474,10 @@ async function tabDeadline(body, room, ctx) {
         <label class="dl-check"><input type="checkbox" data-done ${d.done ? 'checked' : ''} aria-label="완료"><span></span></label>
         <span class="dl-d">${d.done ? '완료' : dLabel(n)}</span>
         <span class="dl-main"><b>${esc(d.title)}</b><small class="muted">${dayText(d.due)} · ${esc(d.by)}${d.note ? ` · ${esc(d.note)}` : ''}</small></span>
+        <button type="button" class="btn ghost sm dl-pbtn ${opened.has(d.id) ? 'on' : ''}" data-plans aria-expanded="${opened.has(d.id)}" title="참여자별 진행 상황">${icon('users', 14)} ${planSummary(d)}</button>
         <button type="button" class="icon-btn sm" data-edit title="고치기" aria-label="고치기">${icon('pencil', 15)}</button>
         ${d.mine || room.role === 'owner' ? `<button type="button" class="icon-btn sm danger" data-del title="지우기" aria-label="지우기">${icon('trash', 15)}</button>` : ''}
-      </div>`;
+      </div>${opened.has(d.id) ? planHtml(d) : ''}`;
     };
     body.innerHTML = `
       <form class="dl-add card" id="dl-add">
@@ -388,7 +486,7 @@ async function tabDeadline(body, room, ctx) {
         <input class="input" name="note" maxlength="300" placeholder="메모 (선택)">
         <button class="btn primary">${icon('plus', 16)} 추가</button>
       </form>
-      <p class="muted small">${icon('info', 13)} 참여자 모두가 함께 추가하고 완료 표시를 할 수 있어요.</p>
+      <p class="muted small">${icon('info', 13)} 참여자 모두가 함께 추가하고 완료 표시를 할 수 있어요. <b>진행</b>을 누르면 참여자마다 자기 진행 상황과 체크리스트·일정 계획을 따로 적을 수 있어요.</p>
       ${open.length ? `<div class="dl-list card">${open.map(row).join('')}</div>` : emptyState('calendar-check', '다가오는 마감이 없어요', '위에서 마감을 추가해 보세요.')}
       ${done.length ? `<details class="dl-done"><summary>완료한 마감 ${done.length}</summary><div class="dl-list card">${done.map(row).join('')}</div></details>` : ''}`;
     body.querySelector('#dl-add').onsubmit = async (e) => {
@@ -397,6 +495,48 @@ async function tabDeadline(body, room, ctx) {
       try { await rpc('room_deadline_save', { p_room: room.id, p_id: null, p_title: f.title.value.trim(), p_due: f.due.value, p_note: f.note.value.trim(), p_done: false }); load(); } catch (er) { toast(errMsg(er), 'error'); }
     };
     const find = (el) => list.find((d) => d.id === el.closest('[data-id]').dataset.id);
+    // ----- 참여자별 진행 계획 -----
+    const ofPlan = (el) => list.find((d) => d.id === el.closest('[data-plan-of]')?.dataset.planOf);
+    const savePlan = async (d, patch) => {
+      const cur = d.plans.find((p) => p.mine) || { status: 'todo', items: [] };
+      const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+      try { await rpc('room_deadline_plan_set', { p_deadline: d.id, p_status: next.status, p_items: next.items }); focusAdd = d.id; load(); } catch (er) { toast(errMsg(er), 'error'); }
+    };
+    body.querySelectorAll('[data-plans]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.closest('[data-id]').dataset.id;
+      if (opened.has(id)) opened.delete(id); else opened.add(id);
+      load();
+    }));
+    body.querySelectorAll('[data-pl-new]').forEach((b) => b.addEventListener('click', () => {
+      const d = list.find((x) => x.id === b.closest('.dl-plans').previousElementSibling.dataset.id);
+      savePlan(d, { status: 'todo', items: [] });
+    }));
+    body.querySelectorAll('[data-pl-st]').forEach((sel) => sel.addEventListener('change', () => savePlan(ofPlan(sel), { status: sel.value })));
+    body.querySelectorAll('[data-pl-add]').forEach((f) => f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const d = ofPlan(f); const t = f.t.value.trim();
+      if (!t) return;
+      const items = d.plans.find((p) => p.mine)?.items || [];
+      if (items.length >= 50) { toast('계획은 50개까지 적을 수 있어요', 'error'); return; }
+      savePlan(d, { items: [...items, { id: crypto.randomUUID(), t, d: f.d.value || '', done: false }], status: d.plans.find((p) => p.mine)?.status === 'todo' ? 'doing' : undefined });
+    }));
+    body.querySelectorAll('[data-pi-tick]').forEach((c) => c.addEventListener('change', () => {
+      const d = ofPlan(c); const id = c.closest('[data-pi]').dataset.pi;
+      const items = (d.plans.find((p) => p.mine)?.items || []).map((x) => (x.id === id ? { ...x, done: c.checked } : x));
+      // 모두 끝내면 '완료', 하나라도 하면 '진행 중'
+      const st = items.every((x) => x.done) ? 'done' : items.some((x) => x.done) ? 'doing' : undefined;
+      savePlan(d, { items, ...(st ? { status: st } : {}) });
+    }));
+    body.querySelectorAll('[data-pi-del]').forEach((b) => b.addEventListener('click', () => {
+      const d = ofPlan(b); const id = b.closest('[data-pi]').dataset.pi;
+      savePlan(d, { items: (d.plans.find((p) => p.mine)?.items || []).filter((x) => x.id !== id) });
+    }));
+    body.querySelectorAll('[data-pl-clear]').forEach((b) => b.addEventListener('click', async () => {
+      const d = ofPlan(b);
+      if (!(await confirmBox('이 마감의 내 진행 계획을 지울까요?', '지우기', true))) return;
+      try { await rpc('room_deadline_plan_clear', { p_deadline: d.id }); load(); } catch (er) { toast(errMsg(er), 'error'); }
+    }));
+    if (focusAdd) { body.querySelector(`[data-pl-add="${CSS.escape(focusAdd)}"] input[name="t"]`)?.focus(); focusAdd = null; }
     body.querySelectorAll('[data-done]').forEach((c) => c.addEventListener('change', async () => {
       const d = find(c);
       try { await rpc('room_deadline_save', { p_room: room.id, p_id: d.id, p_title: d.title, p_due: d.due, p_note: d.note, p_done: c.checked }); load(); } catch (er) { toast(errMsg(er), 'error'); }
@@ -516,9 +656,15 @@ function tabChat(body, room, ctx, q) {
   const peer = peerId ? { id: peerId, nick: peerMember?.nick || '나간 참여자', member: !!peerMember } : null;
   const href = (id) => `#/room/${esc(room.id)}?tab=chat${id ? `&with=${esc(id)}` : ''}`;
   const others = room.members.filter((m) => !m.me);
-  body.innerHTML = `<div class="chat-rooms fsel" id="ch-peers" role="tablist" aria-label="채팅 상대">
-      <a class="fsel-c ${peer ? '' : 'on'}" href="${href(null)}">${icon('users', 14)} 전체 채팅</a>
-      ${others.map((m) => `<a class="fsel-c ${peer?.id === m.id ? 'on' : ''}" href="${href(m.id)}" data-peer="${esc(m.id)}">${icon('user', 14)} ${esc(m.nick)}<span class="nbadge" hidden></span></a>`).join('')}
+  const muteKey = peer ? peer.id : 'group';
+  body.innerHTML = `<div class="chat-bar">
+      <button type="button" class="btn ghost sm" id="ch-mute" hidden></button>
+      <button type="button" class="btn ghost sm" id="ch-mute-all" hidden></button>
+      ${Notify.enabled() ? '' : `<button type="button" class="btn ghost sm" id="ch-notify">${icon('bell-ring', 14)} 기기 알림 켜기</button>`}
+    </div>
+    <div class="chat-rooms fsel" id="ch-peers" role="tablist" aria-label="채팅 상대">
+      <a class="fsel-c ${peer ? '' : 'on'}" href="${href(null)}" data-mk="group">${icon('users', 14)} 전체 채팅<span class="ch-off" hidden>${icon('bell-off', 12)}</span></a>
+      ${others.map((m) => `<a class="fsel-c ${peer?.id === m.id ? 'on' : ''}" href="${href(m.id)}" data-peer="${esc(m.id)}" data-mk="${esc(m.id)}">${icon('user', 14)} ${esc(m.nick)}<span class="ch-off" hidden>${icon('bell-off', 12)}</span><span class="nbadge" hidden></span></a>`).join('')}
       ${peer && !peer.member ? `<a class="fsel-c on" href="${href(peer.id)}">${icon('user', 14)} ${esc(peer.nick)}</a>` : ''}
     </div>
     ${others.length ? '' : `<p class="muted small">${icon('info', 13)} 다른 참여자가 들어오면 이름을 눌러 1:1 채팅을 할 수 있어요.</p>`}
@@ -535,6 +681,28 @@ function tabChat(body, room, ctx, q) {
       list.forEach((d) => { const b = body.querySelector(`[data-peer="${CSS.escape(d.id)}"] .nbadge`); if (b) { b.textContent = d.unread > 99 ? '99+' : String(d.unread); b.hidden = !(+d.unread) || d.id === peer?.id; } });
     } catch { /* 조용히 */ }
   };
+  // 채팅방별 알림 끄기 (이 기기만이 아니라 내 계정 전체에 적용)
+  let mutes = {};
+  const isMuted = (k) => (k === 'group' ? !!mutes.group : !!mutes.dm?.[k]);
+  const paintMute = () => {
+    const b = body.querySelector('#ch-mute'); const a = body.querySelector('#ch-mute-all');
+    const off = isMuted(muteKey);
+    b.hidden = false; a.hidden = false;
+    b.innerHTML = `${icon(off ? 'bell-off' : 'bell', 14)} ${peer ? `${esc(peer.nick)} 님 1:1` : '전체 채팅'} 알림 ${off ? '꺼짐' : '켜짐'}`;
+    b.classList.toggle('on', off);
+    b.title = off ? '눌러서 이 채팅방 알림 켜기' : '눌러서 이 채팅방 알림 끄기';
+    a.innerHTML = `${icon(mutes.all ? 'bell-off' : 'bell', 14)} 이 작업실 채팅 알림 ${mutes.all ? '모두 꺼짐' : '모두 끄기'}`;
+    a.classList.toggle('on', !!mutes.all);
+    body.querySelectorAll('[data-mk]').forEach((x) => { x.querySelector('.ch-off').hidden = !(mutes.all || isMuted(x.dataset.mk)); });
+  };
+  const setMute = async (target, on) => {
+    try { mutes = (await rpc('room_chat_mute_set', { p_room: room.id, p_target: target, p_mute: on })) || {}; paintMute(); toast(on ? '알림을 껐어요' : '알림을 켰어요', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  rpc('room_chat_mutes', { p_room: room.id }).then((m) => { if (!ctx.alive) return; mutes = m || {}; paintMute(); }).catch(() => {});
+  body.querySelector('#ch-mute').onclick = () => setMute(muteKey, !isMuted(muteKey));
+  body.querySelector('#ch-mute-all').onclick = () => setMute('all', !mutes.all);
+  body.querySelector('#ch-notify')?.addEventListener('click', async (e) => { if (await Notify.enable()) { e.target.closest('button').remove(); toast('이 기기에서 채팅 알림을 받아요', 'ok'); } });
+
   const log = body.querySelector('#ch-log');
   const msgs = body.querySelector('#ch-msgs');
   let last = 0; let first = 0; let busy = false;
@@ -544,13 +712,44 @@ function tabChat(body, room, ctx, q) {
     const same = prev && prev.user === m.user && !sep && new Date(m.at) - new Date(prev.at) < 300000;
     return `${sep}<div class="msg ${m.mine ? 'me' : ''} ${same ? 'cont' : ''}" data-id="${m.id}">
       ${same || m.mine ? '' : `<span class="msg-nick">${esc(m.nick)}</span>`}
-      <span class="msg-b">${esc(m.body).replace(/\n/g, '<br>')}</span><span class="msg-t">${clock(m.at)}</span>
+      <span class="msg-b">${esc(m.body).replace(/\n/g, '<br>')}</span><span class="msg-t"><span class="msg-r"></span>${clock(m.at)}</span>
       ${m.mine || (room.role === 'owner' && !peer) ? `<button type="button" class="msg-x" data-del title="지우기" aria-label="메시지 지우기">${icon('x', 12)}</button>` : ''}
     </div>`;
   };
   let all = [];
+  // 읽음 표시: 전체 채팅은 '읽은 사람 수', 1:1은 내 메시지에 '읽음 / 안 읽음'
+  let reads = null;
+  const paintReads = () => {
+    if (!reads) return;
+    if (peer) {
+      const pr = +reads.peer_read || 0;
+      const mine = all.filter((m) => m.mine);
+      const lastRead = [...mine].reverse().find((m) => m.id <= pr);
+      msgs.querySelectorAll('.msg').forEach((el) => {
+        const m = all.find((x) => x.id === +el.dataset.id); const r = el.querySelector('.msg-r');
+        if (!m || !r) return;
+        const unread = m.mine && m.id > pr;
+        r.textContent = !m.mine ? '' : unread ? '안 읽음' : m === lastRead ? '읽음' : '';
+        r.className = `msg-r ${unread ? 'unread' : ''}`;
+      });
+      return;
+    }
+    msgs.querySelectorAll('.msg').forEach((el) => {
+      const m = all.find((x) => x.id === +el.dataset.id); const r = el.querySelector('.msg-r');
+      if (!m || !r) return;
+      const who = reads.filter((x) => x.user !== m.user && +x.read >= m.id);
+      const left = reads.filter((x) => x.user !== m.user).length - who.length;
+      r.textContent = who.length ? `${who.length}명 읽음` : '';
+      r.className = 'msg-r';
+      r.title = who.length ? `읽음: ${who.map((x) => x.nick).join(', ')}${left > 0 ? ` · 안 읽음 ${left}명` : ''}` : '';
+    });
+  };
+  const loadReads = async () => {
+    try { const r = await rpc('room_chat_reads', { p_room: room.id, p_peer: peer?.id || null }); if (!ctx.alive) return; reads = r; paintReads(); } catch { /* 조용히 */ }
+  };
   const render = (stick) => {
     msgs.innerHTML = all.map((m, i) => msgHtml(m, all[i - 1])).join('') || '<p class="muted center pad">첫 메시지를 보내 보세요.</p>';
+    paintReads();
     if (stick) log.scrollTop = log.scrollHeight;
   };
   const poll = async (initial = false) => {
@@ -567,6 +766,7 @@ function tabChat(body, room, ctx, q) {
         if (initial) body.querySelector('#ch-more').hidden = got.length < 50;
         refreshRoomBadge();
       } else if (initial) render(true);
+      loadReads();
     } catch (e) { if (initial) msgs.innerHTML = emptyState('cloud-off', '채팅을 불러오지 못했어요', errMsg(e)); } finally { busy = false; }
   };
   body.querySelector('#ch-more').onclick = async (e) => {
