@@ -11,13 +11,9 @@ import { newFolderDialog, membersOf, membersHTML } from '../common.js';
 import { renderPhotos } from './folder-extras.js';
 
 import { EDITOR_KINDS, cleanDocData } from './room-docs.js';
+import { rpc } from './room-rpc.js';
 
 const sb = () => store.sb;
-async function rpc(fn, args) {
-  const { data, error } = await sb().rpc(fn, args);
-  if (error) throw error;
-  return data;
-}
 const FOLDER_KEYS = ['title', 'desc', 'color', 'emoji', 'iconImg', 'members', 'locked'];
 const DOC_TABS = ['character', 'world', 'story', 'plot', 'ssul', 'memo'];
 const roomRefs = (v) => new Set(JSON.stringify(v || {}).match(/rimg:[\w-]+\/[\w.-]+/g) || []);

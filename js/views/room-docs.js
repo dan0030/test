@@ -5,14 +5,10 @@
 import { store, get } from '../store.js';
 import { toast, modal, htmlToText, icon, esc } from '../ui.js';
 import { wikiText } from './wiki.js';
+import { rpc } from './room-rpc.js';
 
 export const EDITOR_KINDS = ['character', 'world', 'story'];
 const sb = () => store.sb;
-async function rpc(fn, args) {
-  const { data, error } = await sb().rpc(fn, args);
-  if (error) throw error;
-  return data;
-}
 const cid = () => crypto.randomUUID().slice(0, 8);
 const MAP_KEY = (id) => `onote-rdoc-${id}`;
 // 개인 기록에만 의미 있는 칸 (작업실에 저장하지 않음)

@@ -6,13 +6,9 @@ import { store, all, update } from '../store.js';
 import { icon, esc, emptyState, toast, confirmBox } from '../ui.js';
 import { saveRoomImage, removeRoomImages } from '../images.js';
 import { wishCard, wishDialog, pickFolder } from './folder-extras.js';
+import { rpc } from './room-rpc.js';
 
 const sb = () => store.sb;
-async function rpc(fn, args) {
-  const { data, error } = await sb().rpc(fn, args);
-  if (error) throw error;
-  return data;
-}
 const KIND = {
   together: { icon: 'users', label: '같이 넣기', add: '같이 넣을 커미션 올리기' },
   recommend: { icon: 'sparkles', label: '추천', add: '커미션 추천하기' },
