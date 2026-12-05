@@ -117,7 +117,9 @@ function onMineChanged(it) {
       try {
         const r = await push(cur, l);
         if (r.conflict) stop(cur, l, `'${l.roomName || '작업실'}' 문서도 바뀌어서 자동 연동을 잠깐 멈췄어요. 문서 위의 연동 줄에서 어느 쪽을 남길지 골라 주세요.`);
-      } catch (e) { toast(`작업실 문서로 보내지 못했어요: ${errText(e)}`, 'error'); } finally { busy.delete(l.post); }
+      } catch (e) {
+        if (isGone(e)) goneUnlink(cur, l); else toast(`작업실 문서로 보내지 못했어요: ${errText(e)}`, 'error');
+      } finally { busy.delete(l.post); }
     }
   }, 2500));
 }
@@ -132,7 +134,9 @@ export async function afterRoomSave(roomItem) {
   try {
     const r = await pull(it, link, { roomData: rd });
     if (r.conflict) stop(it, link, '내 개인 문서도 따로 바뀌어서 자동 연동을 잠깐 멈췄어요. 개인 문서 위의 연동 줄에서 어느 쪽을 남길지 골라 주세요.');
-  } catch (e) { toast(`내 문서에 반영하지 못했어요: ${errText(e)}`, 'error'); } finally { busy.delete(link.post); }
+  } catch (e) {
+    if (isGone(e)) goneUnlink(it, link); else toast(`내 문서에 반영하지 못했어요: ${errText(e)}`, 'error');
+  } finally { busy.delete(link.post); }
 }
 store.roomSaved = afterRoomSave;
 store.linkHook = (it) => { if (!it.room && canLink(it) && linksOf(it).some((l) => l.auto)) onMineChanged(it); };
@@ -155,6 +159,58 @@ export function addLink(it, { room, roomName, post, auto = false }) {
 }
 export function removeLink(it, post) {
   update(it.id, (d) => ({ ...d, roomLinks: linksOf({ data: d }).filter((x) => x.post !== post) }), { silent: true });
+}
+
+// ---------- 사라진 작업실·문서와의 연결 자동으로 끊기 ----------
+// 작업실이 지워졌거나 내가 나왔거나(내보내졌거나), 작업실 문서가 지워졌으면(또는 볼 수 없게 됐으면) 연결도 없앰
+const isGone = (e) => /room_not_member|room_post_not_found|room_not_found/.test(e?.message || '');
+// 화면에 떠 있는 그 연결의 연동 줄만 치움 (편집 중인 글은 다시 그리지 않음)
+const changed = (id) => {
+  document.querySelectorAll('[data-lk-post]').forEach((el) => { if (!linkedTo(el.dataset.lkPost)) el.remove(); });
+  document.dispatchEvent(new CustomEvent('onote-link-change', { detail: { id } }));
+};
+function dropWhere(test) {
+  let n = 0;
+  for (const t of EDITOR_KINDS) for (const it of all(t)) {
+    if (it.room) continue;
+    const gone = linksOf(it).filter(test);
+    if (!gone.length) continue;
+    update(it.id, (d) => ({ ...d, roomLinks: linksOf({ data: d }).filter((x) => !test(x)) }), { silent: true });
+    n += gone.length; changed(it.id);
+  }
+  return n;
+}
+/** 작업실 문서를 지웠을 때 */
+export const dropPostLinks = (post) => dropWhere((l) => l.post === post);
+/** 작업실을 지웠거나 나왔을 때 */
+export const dropRoomLinks = (room) => dropWhere((l) => l.room === room);
+// room-docs.js 는 이 파일을 불러오지 않으므로 store 를 거쳐 부름
+store.roomGone = ({ post, room }) => (post ? dropPostLinks(post) : room ? dropRoomLinks(room) : 0);
+/** 내 작업실 목록을 받았을 때: 목록에 없는 작업실과의 연결은 끊음 */
+export function dropMissingRooms(rooms) {
+  if (!Array.isArray(rooms)) return 0;
+  const ids = new Set(rooms.map((r) => r.id));
+  const n = dropWhere((l) => l.room && !ids.has(l.room));
+  if (n) toast(`사라졌거나 나온 공동작업실의 문서와 연결 ${n}개를 끊었어요`);
+  return n;
+}
+// 연동하다가 작업실·문서가 없다고 나오면 그 연결을 끊음
+function goneUnlink(it, link) {
+  removeLink(it, link.post);
+  toast(`'${link.roomName || '작업실'}' 문서가 사라졌거나 더 이상 볼 수 없어서 연결을 끊었어요`);
+  changed(it.id);
+}
+/** 개인 문서를 열 때 연결된 작업실 문서가 아직 있는지 조용히 확인 (문서마다 1분에 한 번) */
+const checkedAt = new Map();
+export async function checkLinks(it) {
+  if (!store.sb || !store.user) return;
+  for (const l of linksOf(it)) {
+    if (Date.now() - (checkedAt.get(l.post) || 0) < 60000) continue;
+    checkedAt.set(l.post, Date.now());
+    try { await fetchPost(l.post); } catch (e) {
+      if (isGone(e)) { const cur = get(it.id); if (cur) goneUnlink(cur, l); }
+    }
+  }
 }
 
 // 연동 상태·버튼 (작업실 문서 화면과 개인 문서 화면 모두)
@@ -186,7 +242,9 @@ async function act(kind, it, link, redraw) {
       removeLink(it, link.post);
       toast('연결을 끊었어요', 'ok');
     }
-  } catch (e) { toast(errText(e), 'error'); }
+  } catch (e) {
+    if (isGone(e) && get(it.id)) goneUnlink(get(it.id), link); else toast(errText(e), 'error');
+  }
   redraw();
 }
 
@@ -206,6 +264,7 @@ export function bindPersonalBar(root, it, redraw) {
     const cur = get(it.id); const l = linksOf(cur).find((x) => x.post === bar.dataset.lkPost);
     if (l) act(b.dataset.lk, cur, l, redraw);
   }));
+  checkLinks(it);
 }
 
 /** 작업실 문서 화면: 연동 줄 (연결된 내 문서가 있으면 버튼들, 없으면 '내 문서와 연결') */

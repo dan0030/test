@@ -12,6 +12,7 @@ import { removeRoomFolder } from '../images.js';
 import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos } from './room-folder.js';
 import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
 import { renderRoomWishes } from './room-wishes.js';
+import { dropPostLinks, dropRoomLinks, dropMissingRooms } from './room-link.js';
 import { rpc, prefetchRoom, rememberRoom, recalledRoom, forgetRoom } from './room-rpc.js';
 
 const sb = () => store.sb;
@@ -76,6 +77,7 @@ export async function refreshRoomBadge() {
   if (!cloud()) return;
   try {
     const rooms = await rpc('my_rooms');
+    if (Array.isArray(rooms)) dropMissingRooms(rooms);
     const n = (rooms || []).reduce((a, r) => a + (+r.unread || 0), 0);
     document.querySelectorAll('[data-room-badge]').forEach((b) => { b.textContent = n > 99 ? '99+' : String(n); b.hidden = !n; });
   } catch { /* 조용히 */ }
@@ -140,6 +142,7 @@ export function renderRooms(root) {
     const box = root.querySelector('#rm-list'); if (!box) return;
     try {
       const rooms = await rpc('my_rooms');
+      if (Array.isArray(rooms)) dropMissingRooms(rooms);
       box.innerHTML = rooms.length ? `<div class="room-grid">${rooms.map((r) => `
         <a class="room-card card" href="#/room/${esc(r.id)}" ${swatch(r.color)}>
           <span class="rc-bar"></span>
@@ -309,7 +312,7 @@ async function renderPostView(root, roomId, postId) {
 
 async function deletePost(roomId, p) {
   if (!(await confirmBox(`'${p.title || '제목 없는 글'}' 글을 지울까요? 참여자 모두에게서 사라지고 되돌릴 수 없어요.`, '삭제', true))) return;
-  try { await rpc('room_post_delete', { p_post: p.id }); toast('지웠어요', 'ok'); location.hash = backHref(roomId, p); } catch (e) { toast(errMsg(e), 'error'); }
+  try { await rpc('room_post_delete', { p_post: p.id }); dropPostLinks(p.id); toast('지웠어요', 'ok'); location.hash = backHref(roomId, p); } catch (e) { toast(errMsg(e), 'error'); }
 }
 
 // ----- 글 편집 (자동 저장 + 동시 편집 충돌 확인) -----
@@ -856,10 +859,10 @@ function tabMembers(body, room, redraw) {
       actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '지우기', cls: 'danger', icon: 'trash', value: (w) => (w.querySelector('#rdel').value.trim() === room.name ? true : (toast('작업실 이름이 맞지 않아요', 'error'), false)) }],
     });
     if (!v) return;
-    try { await removeRoomFolder(room.id).catch(() => {}); await rpc('room_delete', { p_room: room.id }); toast('작업실을 지웠어요', 'ok'); location.hash = '#/rooms'; } catch (e) { toast(errMsg(e), 'error'); }
+    try { await removeRoomFolder(room.id).catch(() => {}); await rpc('room_delete', { p_room: room.id }); dropRoomLinks(room.id); toast('작업실을 지웠어요', 'ok'); location.hash = '#/rooms'; } catch (e) { toast(errMsg(e), 'error'); }
   });
   $('#rm-leave')?.addEventListener('click', async () => {
     if (!(await confirmBox(`'${room.name}' 작업실에서 나갈까요? 내 투두와 비공개 글은 지워지고, 공개·비밀번호 글은 남아요. 다시 들어오려면 참여 코드가 필요해요.`, '나가기', true))) return;
-    try { await rpc('room_leave', { p_room: room.id }); toast('작업실에서 나왔어요', 'ok'); location.hash = '#/rooms'; refreshRoomBadge(); } catch (e) { toast(errMsg(e), 'error'); }
+    try { await rpc('room_leave', { p_room: room.id }); dropRoomLinks(room.id); toast('작업실에서 나왔어요', 'ok'); location.hash = '#/rooms'; refreshRoomBadge(); } catch (e) { toast(errMsg(e), 'error'); }
   });
 }

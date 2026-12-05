@@ -482,6 +482,8 @@ body.reading .view { padding: 0; max-width: none; }
 .memo-top .icon-btn { color: #6e6a5c; }
 .memo-text { white-space: normal; font-size: 14.5px; line-height: 1.6; max-height: 260px; overflow: hidden; }
 .memo-ta { color: #2c2a24; font-size: 15px; }
+a.memo.room-memo { text-decoration: none; }
+.room-memo .memo-top { min-height: 22px; margin-bottom: 4px; }
 
 /* ---------- 댓글 ---------- */
 .comments { margin-top: 30px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
