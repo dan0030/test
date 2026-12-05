@@ -12,7 +12,7 @@ import { itemHref, pageHead } from '../common.js';
 // 폴더 자료 고치기·사진 올리기: 개인 페어 폴더는 내 기록에, 공동작업실 폴더(f.room)는 작업실 서버에
 export const fUpdate = (f, patch, opts) => (f.room ? f.room.update(patch, opts) : update(f.id, patch, opts));
 export const fSaveImage = (f, file, kind) => (f.room ? f.room.saveImage(file, kind) : saveImage(file, kind));
-const fHref = (f, tab) => (f.room ? `#/room/${f.id}?tab=${tab}` : `#/folder/${f.id}?tab=${tab}`);
+const fHref = (f, tab) => (f.room ? f.room.href(tab) : `#/folder/${f.id}?tab=${tab}`);
 const extImg = (src) => (isRef(src) ? imgAttrs(src) : `src="${esc(src)}" referrerpolicy="no-referrer"`);
 const httpUrl = (raw) => {
   let s = String(raw || '').trim();
