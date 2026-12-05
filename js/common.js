@@ -55,6 +55,7 @@ export function itemCard(it, { showType = true } = {}) {
 
 // 폴더 선택 칩 (여러 개 소속 가능)
 export function folderPicker(it) {
+  if (it.room) return `<p class="muted small">${icon('users', 14)} 공동작업실 '${esc(it.room.folderTitle || '폴더')}' 폴더의 문서예요.</p>`; // 작업실 문서는 개인 폴더에 넣지 않음
   const folders = all('folder');
   const sel = new Set(it.data.folders || []);
   return `<div class="fpick" data-fpick="${it.id}">
@@ -173,6 +174,7 @@ export async function newFolderDialog(existing, opts = {}) {
 
 // 북마크 버튼
 export function bookmarkBtn(it) {
+  if (it.room) return '';
   return `<button class="btn ghost sm ${it.data.bookmarked ? 'on' : ''}" data-bm="${it.id}" title="북마크">${icon(it.data.bookmarked ? 'bookmark-check' : 'bookmark', 16)}<span>${it.data.bookmarked ? '북마크됨' : '북마크'}</span></button>`;
 }
 export function bindBookmark(root, it) {
@@ -235,10 +237,10 @@ export function bindTags(root, it) {
 }
 
 export async function deleteItem(it, after = '#/') {
-  if (await confirmBox(`'${it.data.title || '제목 없음'}'을(를) 삭제할까요? 되돌릴 수 없어요.`, '삭제', true)) {
+  if (await confirmBox(`'${it.data.title || '제목 없음'}'을(를) 삭제할까요? ${it.room ? '작업실 참여자 모두에게서 사라지고 ' : ''}되돌릴 수 없어요.`, '삭제', true)) {
     remove(it.id);
     toast('삭제했어요', 'ok');
-    location.hash = after;
+    location.hash = it.room ? it.room.back : after;
   }
 }
 

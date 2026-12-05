@@ -1495,3 +1495,9 @@ button.seg-a { border: 0; background: none; cursor: pointer; font: inherit; }
 .rp-kinds { margin-top: 2px; }
 .chat-rooms .fsel-c .nbadge { margin-left: 2px; min-width: 18px; height: 18px; font-size: 10.5px; }
 .rf-who { margin-top: 10px; }
+/* 공동작업실 문서 안내 줄 · 작업실 커미션 */
+.room-doc-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; background: var(--surface); font-size: 13.5px; }
+.room-doc-bar > span:not(.grow) { min-width: 0; flex: 1 1 260px; }
+.rw-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rw-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+.rw-foot .btn.on { color: var(--danger); border-color: var(--danger); }

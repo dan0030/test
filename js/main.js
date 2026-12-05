@@ -24,6 +24,7 @@ import * as Community from './views/community.js';
 import * as Admin from './views/admin.js';
 import * as Trpg from './views/trpg.js';
 import * as Rooms from './views/rooms.js';
+import * as RoomDocs from './views/room-docs.js';
 
 const app = document.getElementById('app');
 let sb = null;
@@ -660,9 +661,22 @@ function route() {
   // 접힌 카테고리 안의 메뉴를 보고 있으면 상위 카테고리를 표시
   document.querySelectorAll('.grp').forEach((g) => g.classList.toggle('has-on', !!g.querySelector('.grp-kids a.on')));
   view.scrollTop = 0; window.scrollTo(0, 0);
+  // 공동작업실 문서(캐릭터·세계관·연성)도 같은 에디터 경로로 열림 → 사진은 작업실 공간에, 위에 작업실 안내 줄
+  const docPath = ['w', 's', 'read'].includes(parts[0]);
+  if (docPath && RoomDocs.roomDocFallback(parts)) return;
+  const rit = docPath ? get(parts[1]) : null;
+  store.imgRoom = rit?.room ? rit.room.id : null;
+  if (rit?.room && !rit.room.canEdit && (parts[0] === 's' || parts[2] === 'edit')) { location.replace(RoomDocs.docRoute(rit.type, rit.id, rit.type === 'story' ? 'read' : 'view')); return; }
   let r;
   try {
-    switch (parts[0]) {
+    if (rit?.room && parts[0] !== 'read') {
+      view.innerHTML = `${RoomDocs.roomDocBar(rit)}<div class="rdoc-body"></div>`;
+      const inner = view.querySelector('.rdoc-body');
+      r = parts[0] === 'w' ? (parts[2] === 'edit' ? Wiki.renderEdit(inner, parts[1]) : Wiki.renderView(inner, parts[1])) : Story.renderEdit(inner, parts[1], q);
+      view.querySelector('[data-rdoc-set]')?.addEventListener('click', async () => {
+        if (await Rooms.postSettings(rit.room.post)) { store.items.delete(rit.id); location.replace(`#/room/${rit.room.id}/d/${rit.id}/${parts[0] === 's' || parts[2] === 'edit' ? 'edit' : 'view'}`); }
+      });
+    } else switch (parts[0]) {
       case undefined: r = Home.renderHome(view); break;
       case 'folders': r = Folders.renderList(view); break;
       case 'folder': r = Folders.renderFolder(view, parts[1], q); break;

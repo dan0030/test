@@ -9,7 +9,7 @@ import { richOrText } from './form.js';
 
 const sb = () => store.sb;
 const KIND = { character: 'wiki', world: 'wiki', story: 'story', ssul: 'ssul' };
-export const canShare = (it) => !!KIND[it?.type];
+export const canShare = (it) => !!KIND[it?.type] && !it.room; // 공동작업실 문서는 밖으로 공유하지 않음
 export const shareUrl = (id) => `${location.origin}${location.pathname}#/v/${id}`;
 const ERR = {
   share_too_big: '사진이 많거나 커서 공유 사본이 4MB를 넘어요. 사진 수를 줄이거나 작은 사진으로 바꿔 주세요.',
