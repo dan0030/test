@@ -9,6 +9,10 @@ import { saveImage, LIMITS } from '../images.js';
 import { itemHref, pageHead } from '../common.js';
 
 // ---------------- 공통 ----------------
+// 폴더 자료 고치기·사진 올리기: 개인 페어 폴더는 내 기록에, 공동작업실 폴더(f.room)는 작업실 서버에
+export const fUpdate = (f, patch, opts) => (f.room ? f.room.update(patch, opts) : update(f.id, patch, opts));
+export const fSaveImage = (f, file, kind) => (f.room ? f.room.saveImage(file, kind) : saveImage(file, kind));
+const fHref = (f, tab) => (f.room ? `#/room/${f.id}?tab=${tab}` : `#/folder/${f.id}?tab=${tab}`);
 const extImg = (src) => (isRef(src) ? imgAttrs(src) : `src="${esc(src)}" referrerpolicy="no-referrer"`);
 const httpUrl = (raw) => {
   let s = String(raw || '').trim();
@@ -75,7 +79,7 @@ function photoView(body, folders, single, view = 'all') {
   folders.forEach((f) => {
     (f.data.photos || []).forEach((p) => own.push({ ...p, own: true, folder: f }));
     fromWish.push(...wishPhotos(f.data, f));
-    fromDocs.push(...docPhotos(f.id).map((x) => ({ ...x, folder: f })));
+    if (!f.room) fromDocs.push(...docPhotos(f.id).map((x) => ({ ...x, folder: f })));
   });
   if (view === 'wish' && !fromWish.length) view = 'all';
   const list = view === 'own' ? own : view === 'docs' ? fromDocs : view === 'wish' ? fromWish : [...own, ...fromWish, ...fromDocs];
@@ -86,7 +90,7 @@ function photoView(body, folders, single, view = 'all') {
   const tools = `<div class="toolbar-row ph-tools">
       <button class="btn primary" id="ph-up">${icon('upload', 16)} 사진 올리기</button>
       <button class="btn ghost" id="ph-url">${icon('link', 16)} 이미지 주소로 넣기</button>
-      <div class="seg ph-seg">${seg('all', '전체', total)}${seg('own', '모은 사진', own.length)}${fromWish.length ? seg('wish', '커미션 작업물', fromWish.length) : ''}${seg('docs', '문서 속 사진', fromDocs.length)}</div>
+      <div class="seg ph-seg">${seg('all', '전체', total)}${seg('own', '모은 사진', own.length)}${fromWish.length ? seg('wish', '커미션 작업물', fromWish.length) : ''}${single?.room ? '' : seg('docs', '문서 속 사진', fromDocs.length)}</div>
     </div>`;
   const tag = (p) => (single ? '' : folderTag(p.folder));
   const card = (p, i) => `<figure class="ph-item" data-i="${i}">
@@ -96,10 +100,11 @@ function photoView(body, folders, single, view = 'all') {
     </figure>`;
   const empty = view === 'docs'
     ? emptyState('images', single ? '폴더 문서에 사진이 없어요' : '폴더 문서에 사진이 없어요', '캐릭터 사진, 연성 표지, 본문에 넣은 사진이 여기에 자동으로 모여요.')
-    : emptyState('images', '모아 둔 사진이 없어요', single ? '공식 이미지, 레퍼런스, 받은 그림 등을 이 폴더에 모아보세요.' : '사진을 올릴 때 어느 페어 폴더에 넣을지 고를 수 있어요.');
+    : emptyState('images', '모아 둔 사진이 없어요', single?.room ? '공식 이미지, 레퍼런스, 합작 자료 등을 이 작업실에 함께 모아보세요.' : single ? '공식 이미지, 레퍼런스, 받은 그림 등을 이 폴더에 모아보세요.' : '사진을 올릴 때 어느 페어 폴더에 넣을지 고를 수 있어요.');
   body.innerHTML = `
-    <p class="hint">${icon('info', 14)} ${single ? '이 페어의 사진 자료를 모아봐요. 폴더 안 문서(캐릭터·연성 등)에 들어 있는 사진도 자동으로 함께 보여요.' : '모든 페어 폴더의 사진 자료를 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 사진만 보여요.'}
-      ${cloud ? ` 올린 사진은 계정 사진 공간(${Math.round(LIMITS.user / 1048576)}MB)을 같이 써요. <b>이미지 주소로 넣으면</b> 공간을 쓰지 않아요.` : ''}</p>
+    ${single?.room ? `<p class="hint">${icon('info', 14)} 작업실 참여자 모두가 함께 보는 사진 자료예요. 누구나 올리고 설명을 고치거나 지울 수 있어요. 올린 사진은 <b>작업실 사진 공간(50MB)</b>을 쓰고, 내 계정 사진 공간은 쓰지 않아요. <b>이미지 주소로 넣으면</b> 공간을 쓰지 않아요.</p>`
+    : `<p class="hint">${icon('info', 14)} ${single ? '이 페어의 사진 자료를 모아봐요. 폴더 안 문서(캐릭터·연성 등)에 들어 있는 사진도 자동으로 함께 보여요.' : '모든 페어 폴더의 사진 자료를 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 사진만 보여요.'}
+      ${cloud ? ` 올린 사진은 계정 사진 공간(${Math.round(LIMITS.user / 1048576)}MB)을 같이 써요. <b>이미지 주소로 넣으면</b> 공간을 쓰지 않아요.` : ''}</p>`}
     ${tools}
     ${list.length ? `<div class="ph-grid">${list.map(card).join('')}</div>` : empty}`;
   bindBroken(body);
@@ -130,14 +135,14 @@ async function pickFolder(folders, title) {
 }
 
 // 사진 올리기 / 주소로 넣기 (폴더 f에 저장) → 넣었으면 true
-const addPhotos = (f, items) => update(f.id, (dd) => ({ ...dd, photos: [...items, ...(dd.photos || [])] }), { silent: true });
+const addPhotos = (f, items) => fUpdate(f, (dd) => ({ ...dd, photos: [...items, ...(dd.photos || [])] }), { silent: true });
 async function uploadPhotos(f) {
   const files = (await pickFiles()).filter((x) => /^image\//.test(x.type));
   if (!files.length) return false;
   const done = [];
   for (let k = 0; k < files.length; k++) {
     toast(files.length > 1 ? `사진을 올리는 중… (${k + 1}/${files.length})` : '사진을 올리는 중…');
-    try { done.push({ id: uuid(), src: await saveImage(files[k], 'content'), cap: '', at: new Date().toISOString() }); } catch (e) { toast(e.message || '사진을 올리지 못했어요', 'error'); break; }
+    try { done.push({ id: uuid(), src: await fSaveImage(f, files[k], 'content'), cap: '', at: new Date().toISOString() }); } catch (e) { toast(e.message || '사진을 올리지 못했어요', 'error'); break; }
   }
   if (!done.length) return false;
   addPhotos(f, done.reverse());
@@ -190,7 +195,7 @@ function lightbox(f, list, start, after) {
               <button class="btn ghost sm danger" id="lb-del">${icon('trash', 14)} 지우기</button>
             </div>`
     : p.wish ? `<div class="lb-foot"><span class="muted small">${icon('gift', 13)} '${esc(p.wish.title || host(p.wish.url) || '커미션')}' 커미션 작업물이에요.</span>
-              <a class="btn ghost sm" href="#/folder/${esc((p.folder || f).id)}?tab=wish">${icon('gift', 14)} 커미션 탭으로</a></div>`
+              <a class="btn ghost sm" href="${esc(fHref(p.folder || f, 'wish'))}">${icon('gift', 14)} 커미션 탭으로</a></div>`
     : `<div class="lb-foot"><span class="muted small">${icon(TYPES[p.doc.type]?.icon || 'file', 13)} '${esc(p.doc.data.title || '제목 없음')}' 문서에 들어 있는 사진이에요.</span>
               <a class="btn ghost sm" href="${itemHref(p.doc)}">${icon('file-text', 14)} 문서로 가기</a></div>`}`;
         const cap = box.querySelector('#lb-cap');
@@ -198,12 +203,12 @@ function lightbox(f, list, start, after) {
           cap.addEventListener('input', () => {
             p.cap = cap.value.trim();
             changed = true;
-            update((p.folder || f).id, (dd) => ({ ...dd, photos: (dd.photos || []).map((x) => (x.id === p.id ? { ...x, cap: p.cap } : x)) }), { silent: true });
+            fUpdate(p.folder || f, (dd) => ({ ...dd, photos: (dd.photos || []).map((x) => (x.id === p.id ? { ...x, cap: p.cap } : x)) }), { silent: true });
           });
         }
         box.querySelector('#lb-del')?.addEventListener('click', async () => {
           if (!(await confirmBox('이 사진을 폴더에서 지울까요?', '지우기', true))) return;
-          update((p.folder || f).id, (dd) => ({ ...dd, photos: (dd.photos || []).filter((x) => x.id !== p.id) }), { silent: true });
+          fUpdate(p.folder || f, (dd) => ({ ...dd, photos: (dd.photos || []).filter((x) => x.id !== p.id) }), { silent: true });
           changed = true;
           list.splice(i, 1);
           if (!list.length) { close(true); return; }
@@ -376,7 +381,7 @@ function wishView(body, folders, single, filter = 'all') {
   const seg = (k, label, n) => `<button type="button" data-f="${k}" class="${filter === k ? 'on' : ''}">${label} <span class="muted">${n}</span></button>`;
   const modeSeg = `<div class="seg wm-mode"><button type="button" data-m="cards" class="${wishMode === 'cards' ? 'on' : ''}">${icon('layout-dashboard', 14)} 카드</button><button type="button" data-m="table" class="${wishMode === 'table' ? 'on' : ''}">${icon('table', 14)} 관리표</button></div>`;
   body.innerHTML = `
-    <p class="hint">${icon('info', 14)} ${single ? '받고 싶은 커미션 링크를 모아두는 위시리스트예요.' : '모든 페어 폴더의 커미션을 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 커미션만 보여요.'} 가격은 항목별로 여러 개 적을 수 있고, 신청한 커미션은 신청일·마감일·작업물까지 함께 관리해요. <b>관리표</b>에서 진행 중인 커미션을 마감 순서로 한눈에 볼 수 있어요.</p>
+    <p class="hint">${icon('info', 14)} ${single?.room ? '작업실 참여자가 함께 보는 커미션 위시리스트예요. 합작·단체 커미션을 같이 정리해 보세요.' : single ? '받고 싶은 커미션 링크를 모아두는 위시리스트예요.' : '모든 페어 폴더의 커미션을 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 커미션만 보여요.'} 가격은 항목별로 여러 개 적을 수 있고, 신청한 커미션은 신청일·마감일·작업물까지 함께 관리해요. <b>관리표</b>에서 진행 중인 커미션을 마감 순서로 한눈에 볼 수 있어요.</p>
     <div class="toolbar-row ph-tools">
       <button class="btn primary" id="w-add">${icon('plus', 16)} 커미션 링크 추가</button>
       ${list.length ? modeSeg : ''}
@@ -393,16 +398,16 @@ function wishView(body, folders, single, filter = 'all') {
     try { localStorage.setItem('onote-wish-mode', wishMode); } catch { /* noop */ }
     again();
   });
-  const save = (f, fn) => update(f.id, (dd) => ({ ...dd, wishes: fn(dd.wishes || []) }), { silent: true });
+  const save = (f, fn) => fUpdate(f, (dd) => ({ ...dd, wishes: fn(dd.wishes || []) }), { silent: true });
   const edit = async (w) => {
     const f = owner.get(w.id);
-    const nw = await wishDialog(w);
+    const nw = await wishDialog(w, f);
     if (nw && f) { save(f, (ws) => ws.map((x) => (x.id === w.id ? nw : x))); again(); }
   };
   body.querySelector('#w-add').onclick = async () => {
     const f = single || await pickFolder(folders, '커미션을 담을 폴더');
     if (!f) return;
-    const w = await wishDialog();
+    const w = await wishDialog(null, f);
     if (!w) return;
     save(f, (ws) => [w, ...ws]);
     toast(single ? '위시리스트에 담았어요' : `'${f.data.title || '폴더'}' 위시리스트에 담았어요`, 'ok');
@@ -460,7 +465,7 @@ export function renderAllWishes(root, q) {
 }
 
 // 추가·수정 창: 링크 → 미리보기 → 가격표 → 신청 정보(신청일·마감일·받은 날·작업물) → 메모
-function wishDialog(old) {
+function wishDialog(old, f = null) {
   const base = { id: uuid(), url: '', title: '', desc: '', image: '', icon: '', site: '', status: 'want', note: '', appliedAt: '', dueAt: '', doneAt: '', works: [], at: new Date().toISOString() };
   const w = { ...base, ...(old || {}) };
   const prices = pricesOf(w).map((p) => ({ name: p.name || '', amount: p.amount || '', pick: !!p.pick }));
@@ -585,7 +590,7 @@ function wishDialog(old) {
         const files = (await pickFiles()).filter((x) => /^image\//.test(x.type));
         for (let k = 0; k < files.length; k++) {
           toast(files.length > 1 ? `작업물을 올리는 중… (${k + 1}/${files.length})` : '작업물을 올리는 중…');
-          try { works.push({ id: uuid(), src: await saveImage(files[k], 'content') }); drawWorks(); } catch (err) { toast(err.message || '사진을 올리지 못했어요', 'error'); break; }
+          try { works.push({ id: uuid(), src: await (f ? fSaveImage(f, files[k], 'content') : saveImage(files[k], 'content')) }); drawWorks(); } catch (err) { toast(err.message || '사진을 올리지 못했어요', 'error'); break; }
         }
       };
       $m('#wd-wurl').onclick = () => {

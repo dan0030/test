@@ -18,7 +18,7 @@ export function icon(name, size = 20, cls = '') {
 // ---------- 이미지 참조 (O-note 이미지 저장소) ----------
 // 문서에는 'oimg:<경로>'만 저장하고, 화면에 붙는 순간 images.js가 실제 이미지로 채움
 export const PH = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-export const isRef = (s) => typeof s === 'string' && /^oimg:[\w-]+\/[\w.-]+$/.test(s);
+export const isRef = (s) => typeof s === 'string' && /^[or]img:[\w-]+\/[\w.-]+$/.test(s); // oimg: 내 사진 / rimg: 공동작업실 사진
 export const imgAttrs = (src) => (isRef(src) ? `src="${PH}" data-src="${src}"` : `src="${esc(src)}"`);
 export const bgAttrs = (src) => (isRef(src) ? `data-bg="${src}"` : `style="background-image:url('${esc(src)}')"`);
 let hooked = false;

@@ -1484,3 +1484,14 @@ button.seg-a { border: 0; background: none; cursor: pointer; font: inherit; }
   .msg { max-width: 88%; }
   .chat { height: calc(100dvh - 410px); min-height: 300px; }
 }
+
+/* 공동작업실: 개인 글 불러오기 · 글 종류 · 1:1 채팅 */
+.ri-list { max-height: min(46vh, 380px); overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; margin: 8px 0 4px; }
+.ri-row { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+.ri-row:last-child { border-bottom: 0; }
+.ri-row:has(input:checked) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ri-row b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ri-row .type-tag { flex: none; }
+.rp-kinds { margin-top: 2px; }
+.chat-rooms .fsel-c .nbadge { margin-left: 2px; min-width: 18px; height: 18px; font-size: 10.5px; }
+.rf-who { margin-top: 10px; }

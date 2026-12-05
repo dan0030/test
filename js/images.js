@@ -8,6 +8,7 @@ import { PH, isRef, esc, toast } from './ui.js';
 import * as cache from './cache.js';
 
 const BUCKET = 'img';
+const ROOM_BUCKET = 'room-img'; // 공동작업실 사진 (작업실 참여자끼리 보는 곳, 암호화하지 않음)
 export const LIMITS = { file: 1.5 * 1024 * 1024, user: 100 * 1024 * 1024 };
 const SPEC = {
   content: { max: 1100, q: 0.72 }, // 본문 사진
@@ -117,10 +118,11 @@ export function refURL(ref) {
   if (pending.has(ref)) return pending.get(ref);
   const p = (async () => {
     const path = ref.slice(5);
+    const bucket = ref.startsWith('rimg:') ? ROOM_BUCKET : BUCKET;
     let raw = cache.cacheEnabled() ? await cache.getImg(ref) : null;
     if (!raw) {
       if (!cloud()) throw new Error('offline');
-      const { data, error } = await store.sb.storage.from(BUCKET).download(path);
+      const { data, error } = await store.sb.storage.from(bucket).download(path);
       if (error) throw error;
       raw = data;
       if (cache.cacheEnabled()) cache.putImg(ref, raw);
@@ -140,8 +142,9 @@ export function refURL(ref) {
 function fill(el) {
   if (el.nodeType !== 1) return;
   const list = [];
-  if (el.matches?.('img[data-src^="oimg:"],[data-bg^="oimg:"]')) list.push(el);
-  el.querySelectorAll?.('img[data-src^="oimg:"],[data-bg^="oimg:"]').forEach((x) => list.push(x));
+  const SEL = 'img[data-src^="oimg:"],[data-bg^="oimg:"],img[data-src^="rimg:"],[data-bg^="rimg:"]';
+  if (el.matches?.(SEL)) list.push(el);
+  el.querySelectorAll?.(SEL).forEach((x) => list.push(x));
   list.forEach((x) => {
     const ref = x.getAttribute('data-src') || x.getAttribute('data-bg');
     if (x._oimg === ref) return;
@@ -162,10 +165,10 @@ export function startImageHydrator() {
 
 // ---------------- 내보내기용: 참조 → 실제 이미지(data URL) ----------------
 export async function inlineImages(html) {
-  if (!html || !html.includes('oimg:')) return html;
-  const tags = html.match(/<img\b[^>]*data-src="oimg:[^"]+"[^>]*>/g) || [];
+  if (!html || !/[or]img:/.test(html)) return html;
+  const tags = html.match(/<img\b[^>]*data-src="[or]img:[^"]+"[^>]*>/g) || [];
   for (const tag of [...new Set(tags)]) {
-    const ref = tag.match(/data-src="(oimg:[^"]+)"/)[1];
+    const ref = tag.match(/data-src="([or]img:[^"]+)"/)[1];
     let data = '';
     try { data = await toDataURL(await refBlob(ref)); } catch { /* 못 불러오면 빈 이미지 */ }
     const fixed = tag.replace(/\s(?:src|data-src)="[^"]*"/g, '').replace(/^<img\b/, `<img src="${data || PH}"`);
@@ -315,4 +318,45 @@ export async function uploadDomImages(root) {
     } catch (e) { toast(e.message, 'error'); }
   }
   return n;
+}
+
+// ---------------- 공동작업실 사진 ----------------
+// 작업실 참여자끼리 보는 사진. 'rimg:<작업실ID>/<파일>' 참조로 저장 (작업실당 50MB)
+export async function saveRoomImage(roomId, fileOrBlob, kind = 'content') {
+  if (!cloud()) throw new Error('로그인한 계정에서만 사진을 올릴 수 있어요.');
+  // 이미 줄여 둔 사진(내 사진 복사)은 그대로, 새 파일은 줄여서
+  const blob = !(fileOrBlob instanceof File) && /^image\/(webp|jpeg)$/.test(fileOrBlob.type) ? fileOrBlob : await encode(fileOrBlob, kind);
+  if (blob.size > LIMITS.file) throw new Error('이미지가 너무 커요. 더 작은 이미지를 써주세요.');
+  const path = `${roomId}/${crypto.randomUUID()}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+  const { error } = await store.sb.storage.from(ROOM_BUCKET).upload(path, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+  if (error) {
+    if (/row-level security|policy|quota|exceed/i.test(error.message)) throw new Error('이 작업실의 사진 공간(50MB)이 가득 찼어요. 안 쓰는 사진을 지워 주세요.');
+    throw new Error(`이미지를 올리지 못했어요: ${error.message}`);
+  }
+  const ref = `rimg:${path}`;
+  mem.set(ref, URL.createObjectURL(blob));
+  blobs.set(ref, blob);
+  return ref;
+}
+// 내 사진(oimg)을 작업실 사진(rimg)으로 복사 (개인 글 불러오기·페어 폴더 사진 가져오기)
+export async function copyToRoom(roomId, ref) {
+  if (!isRef(ref) || ref.startsWith(`rimg:${roomId}/`)) return ref;
+  const blob = await refBlob(ref);
+  if (!blob) throw new Error('사진을 불러오지 못했어요.');
+  return saveRoomImage(roomId, blob);
+}
+export async function removeRoomImages(refs) {
+  const paths = [...new Set(refs)].filter((r) => /^rimg:/.test(r)).map((r) => r.slice(5));
+  if (!paths.length || !cloud()) return;
+  for (let k = 0; k < paths.length; k += 100) await store.sb.storage.from(ROOM_BUCKET).remove(paths.slice(k, k + 100));
+  cache.delImgs(paths.map((p) => `rimg:${p}`));
+}
+export async function removeRoomFolder(roomId) {
+  if (!cloud()) return;
+  for (;;) {
+    const { data } = await store.sb.storage.from(ROOM_BUCKET).list(roomId, { limit: 1000 });
+    if (!data || !data.length) break;
+    await store.sb.storage.from(ROOM_BUCKET).remove(data.map((f) => `${roomId}/${f.name}`));
+    if (data.length < 1000) break;
+  }
 }

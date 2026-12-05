@@ -4,9 +4,11 @@
 // - 마감 트래커 · 매일 투두 · 채팅
 // 데이터는 모두 서버 함수(RPC)로만 주고받음 (supabase/migration_rooms.sql)
 import { store } from '../store.js';
-import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce } from '../ui.js';
+import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce, TYPES } from '../ui.js';
 import { pageHead } from '../common.js';
 import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
+import { removeRoomFolder } from '../images.js';
+import { renderRoomFolderTab, importDialog } from './room-folder.js';
 
 const sb = () => store.sb;
 const cloud = () => store.mode === 'cloud' && !!sb();
@@ -35,6 +37,8 @@ const ERR = {
   room_todo_limit: '하루 투두는 50개까지 쓸 수 있어요.',
   room_chat_slow: '채팅을 너무 빨리 보내고 있어요. 잠깐 쉬었다가 보내 주세요.',
   room_chat_empty: '보낼 내용을 적어 주세요.',
+  room_folder_too_big: '작업실 자료가 너무 커요.',
+  room_chat_no_peer: '이 참여자에게는 메시지를 보낼 수 없어요.',
 };
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
 async function rpc(fn, args) {
@@ -51,6 +55,10 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeri
 const VIS = { public: ['globe', '공개', '참여자 모두 볼 수 있어요'], private: ['eye-off', '비공개', '나만 볼 수 있어요'], password: ['lock', '비밀번호', '비밀번호를 아는 참여자만 볼 수 있어요'] };
 const visChip = (v) => `<span class="chip rv-${v}">${icon(VIS[v][0], 12)} ${VIS[v][1]}</span>`;
 const editChip = (m) => (m === 'members' ? `<span class="chip">${icon('users', 12)} 함께 편집</span>` : '');
+// 글 종류: 페어 폴더처럼 캐릭터·세계관·연성·플롯·썰·메모로 나눠 봄
+const KINDS = ['post', 'character', 'world', 'story', 'plot', 'ssul', 'memo'];
+const kindInfo = (k) => (k && k !== 'post' && TYPES[k] ? { icon: TYPES[k].icon, label: TYPES[k].label } : { icon: 'file-text', label: '글' });
+const kindChip = (k, imported) => `${k && k !== 'post' ? `<span class="chip">${icon(kindInfo(k).icon, 12)} ${esc(kindInfo(k).label)}</span>` : ''}${imported ? `<span class="chip" title="개인 작업실에서 복사해 온 글">${icon('download', 12)} 불러옴</span>` : ''}`;
 const swatch = (c) => (c ? `style="--rc:${esc(c)}"` : '');
 const textLen = (html) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s/g, '').length; };
 
@@ -132,7 +140,7 @@ function roomDialog(r = null) {
 }
 
 // ---------------- 작업실 화면 ----------------
-const TABS = [['posts', 'file-text', '글'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
+const TABS = [['posts', 'file-text', '글'], ['pair', 'heart-handshake', '페어틀'], ['photos', 'images', '사진'], ['wish', 'gift', '커미션'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
 
 export function renderRoom(root, parts, q) {
   if (!cloud()) { needCloud(root); return null; }
@@ -141,7 +149,7 @@ export function renderRoom(root, parts, q) {
   if (parts[2] === 'p' && parts[4] === 'edit') return renderPostEdit(root, id, parts[3]);
   if (parts[2] === 'p') { renderPostView(root, id, parts[3]); return null; }
   const tab = TABS.some(([k]) => k === q.get('tab')) ? q.get('tab') : 'posts';
-  const ctx = { alive: true, timers: [] };
+  const ctx = { alive: true, timers: [], flushers: [] };
   root.innerHTML = '<p class="muted">불러오는 중…</p>';
   (async () => {
     let room;
@@ -158,35 +166,47 @@ export function renderRoom(root, parts, q) {
       <div id="room-body"></div>`;
     const body = root.querySelector('#room-body');
     const redraw = () => renderRoom(root, parts, q);
-    if (tab === 'posts') tabPosts(body, room, ctx);
+    if (tab === 'posts') tabPosts(body, room, ctx, redraw);
+    if (tab === 'pair' || tab === 'photos' || tab === 'wish') renderRoomFolderTab(body, room, tab, ctx);
     if (tab === 'deadline') tabDeadline(body, room, ctx);
     if (tab === 'todo') tabTodo(body, room, ctx, q);
-    if (tab === 'chat') tabChat(body, room, ctx);
+    if (tab === 'chat') tabChat(body, room, ctx, q);
     if (tab === 'members') tabMembers(body, room, redraw);
   })();
-  return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); } };
+  return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); ctx.flushers.forEach((fn) => fn()); } };
 }
 
 // ----- 글 목록 -----
-async function tabPosts(body, room, ctx) {
+async function tabPosts(body, room, ctx, redraw) {
   body.innerHTML = '<p class="muted">불러오는 중…</p>';
   let posts;
   try { posts = await rpc('room_posts', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '글을 불러오지 못했어요', errMsg(e)); return; }
   if (!ctx.alive) return;
   const add = `<a class="btn primary" href="#/room/${esc(room.id)}/new">${icon('plus', 18)} 새 글</a>`;
-  if (!posts.length) { body.innerHTML = emptyState('file-text', '아직 글이 없어요', '새 글을 쓰고 공개 범위와 편집 권한을 정해 보세요.', add); return; }
+  const imp = `<button type="button" class="btn ghost" data-import>${icon('download', 18)} 내 글 불러오기</button>`;
+  const bindImport = () => body.querySelectorAll('[data-import]').forEach((b) => (b.onclick = async () => { if (await importDialog(room)) redraw(); }));
+  if (!posts.length) {
+    body.innerHTML = emptyState('file-text', '아직 글이 없어요', '새 글을 쓰거나, 개인 작업실의 캐릭터·연성·썰 등을 복사해 불러와 보세요.', `${add} ${imp}`);
+    bindImport();
+    return;
+  }
   const filt = ['all', 'mine', 'shared'];
   let f = 'all';
+  let kf = 'all';
+  const kinds = KINDS.filter((k) => posts.some((p) => (p.kind || 'post') === k));
   const draw = () => {
-    const list = posts.filter((p) => (f === 'mine' ? p.mine : f === 'shared' ? p.can_edit && !p.mine : true));
-    body.innerHTML = `<div class="toolbar-row">${add}<span class="grow"></span>
+    const list = posts.filter((p) => (f === 'mine' ? p.mine : f === 'shared' ? p.can_edit && !p.mine : true) && (kf === 'all' || (p.kind || 'post') === kf));
+    body.innerHTML = `<div class="toolbar-row">${add}${imp}<span class="grow"></span>
         <div class="seg">${filt.map((k) => `<button type="button" class="seg-a ${f === k ? 'on' : ''}" data-f="${k}">${{ all: '전체', mine: '내 글', shared: '함께 편집' }[k]}</button>`).join('')}</div></div>
+      ${kinds.length > 1 ? `<div class="fsel rp-kinds"><a href="#" class="fsel-c ${kf === 'all' ? 'on' : ''}" data-k="all">${icon('layers', 14)} 모든 종류 ${posts.length}</a>${kinds.map((k) => `<a href="#" class="fsel-c ${kf === k ? 'on' : ''}" data-k="${k}">${icon(kindInfo(k).icon, 14)} ${esc(kindInfo(k).label)} ${posts.filter((p) => (p.kind || 'post') === k).length}</a>`).join('')}</div>` : ''}
       <div class="room-posts card">${list.map((p) => `
         <a class="rp-row" href="#/room/${esc(room.id)}/p/${esc(p.id)}">
           <span class="rp-t">${p.visibility === 'password' && !p.mine ? icon('lock', 14) : ''}${esc(p.title || '제목 없는 글')}</span>
-          <span class="rp-meta">${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${p.chars.toLocaleString()}자 · ${timeAgo(p.updated_at)}${p.updated_by !== p.author ? ` ${esc(p.updated_by)} 수정` : ''}</span></span>
+          <span class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${p.chars.toLocaleString()}자 · ${timeAgo(p.updated_at)}${p.updated_by !== p.author ? ` ${esc(p.updated_by)} 수정` : ''}</span></span>
         </a>`).join('') || '<p class="muted pad">해당하는 글이 없어요.</p>'}</div>`;
     body.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { f = b.dataset.f; draw(); }));
+    body.querySelectorAll('[data-k]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); kf = b.dataset.k; draw(); }));
+    bindImport();
   };
   draw();
 }
@@ -232,7 +252,7 @@ async function renderPostView(root, roomId, postId) {
     </div>
     <article class="room-doc card">
       <h1>${esc(p.title || '제목 없는 글')}</h1>
-      <p class="rp-meta">${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)} ${esc(p.updated_by)} 수정</span></p>
+      <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)} ${esc(p.updated_by)} 수정</span></p>
       <div class="room-text">${cleanInlineHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
     </article>`;
   root.querySelector('#pv-del')?.addEventListener('click', () => deletePost(roomId, p));
@@ -292,12 +312,12 @@ function renderPostEdit(view, roomId, postId) {
         <span class="type-tag">${icon('users', 14)} 공동작업실 글</span>
         <span class="grow"></span>
         <span class="muted small" id="rp-state">${p.edit_mode === 'members' ? '함께 편집 · 자동 저장' : '자동 저장'}</span>
-        ${p.mine ? `<button class="btn ghost sm" id="rp-set">${icon('settings-2', 15)}<span class="hide-m">공개·편집 설정</span></button><button class="btn ghost sm danger" id="rp-del">${icon('trash', 15)}</button>` : ''}
+        ${p.mine ? `<button class="btn ghost sm" id="rp-set">${icon('settings-2', 15)}<span class="hide-m">종류·공개·편집 설정</span></button><button class="btn ghost sm danger" id="rp-del">${icon('trash', 15)}</button>` : ''}
         <button class="btn primary sm" id="rp-save">${icon('check', 15)}<span>저장</span></button>
       </div>
       <div class="ssul-form card">
         <input class="input title-in" id="rp-title" value="${esc(p.title || '')}" placeholder="글 제목" maxlength="200">
-        <p class="rp-meta">${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${p.mine ? '내 글' : `${esc(p.author)}의 글 · 함께 편집 중`} · 마지막 수정 ${esc(p.updated_by)} ${timeAgo(p.updated_at)}</span></p>
+        <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${p.mine ? '내 글' : `${esc(p.author)}의 글 · 함께 편집 중`} · 마지막 수정 ${esc(p.updated_by)} ${timeAgo(p.updated_at)}</span></p>
         <div class="rich">${richToolsHTML()}<div class="input rich-area rp-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="글 내용" data-ph="내용을 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${cleanInlineHtml(p.html)}</div></div>
       </div>`;
     bindRich(root);
@@ -313,8 +333,10 @@ function renderPostEdit(view, roomId, postId) {
 
 async function postSettings(p) {
   const v = await modal({
-    title: '공개 범위 · 편집 권한',
+    title: '글 종류 · 공개 범위 · 편집 권한',
     body: `<div class="form">
+      <label class="lbl" for="ps-kind">글 종류</label>
+      <select class="input" id="ps-kind">${KINDS.map((k) => `<option value="${k}" ${(p.kind || 'post') === k ? 'selected' : ''}>${esc(kindInfo(k).label)}</option>`).join('')}</select>
       <span class="lbl">누가 볼 수 있나요?</span>
       ${Object.entries(VIS).map(([k, [ic, n, d]]) => `<label class="radio-card"><input type="radio" name="ps-vis" value="${k}" ${p.visibility === k ? 'checked' : ''}><span>${icon(ic, 16)} <b>${n}</b><small>${d}</small></span></label>`).join('')}
       <div id="ps-pw-row" ${p.visibility === 'password' ? '' : 'hidden'}><label class="lbl" for="ps-pw">비밀번호 ${p.has_pw ? '(바꿀 때만 적기)' : ''}</label><input class="input" id="ps-pw" type="password" maxlength="64" autocomplete="new-password" placeholder="4자 이상"></div>
@@ -329,7 +351,7 @@ async function postSettings(p) {
         const pw = w.querySelector('#ps-pw').value;
         if (vis === 'password' && !pw && !p.has_pw) { toast('비밀번호를 정해 주세요', 'error'); return false; }
         if (pw && (pw.length < 4 || pw.length > 64)) { toast('비밀번호는 4~64자로 정해 주세요', 'error'); return false; }
-        return { vis, pw, edit: w.querySelector('[name="ps-edit"]:checked').value };
+        return { vis, pw, edit: w.querySelector('[name="ps-edit"]:checked').value, kind: w.querySelector('#ps-kind').value };
       },
     }],
     onOpen: (w) => w.querySelectorAll('[name="ps-vis"]').forEach((r) => r.addEventListener('change', () => { w.querySelector('#ps-pw-row').hidden = w.querySelector('[name="ps-vis"]:checked').value !== 'password'; })),
@@ -337,6 +359,7 @@ async function postSettings(p) {
   if (!v) return false;
   try {
     await rpc('room_post_settings', { p_post: p.id, p_visibility: v.vis, p_edit_mode: v.edit, p_password: v.pw || null });
+    if (v.kind !== (p.kind || 'post')) await rpc('room_post_kind', { p_post: p.id, p_kind: v.kind });
     toast('설정을 바꿨어요', 'ok');
     return true;
   } catch (e) { toast(errMsg(e), 'error'); return false; }
@@ -456,12 +479,32 @@ async function tabTodo(body, room, ctx, q) {
 }
 
 // ----- 채팅 -----
-function tabChat(body, room, ctx) {
-  body.innerHTML = `<div class="chat card">
-      <div class="chat-log" id="ch-log" aria-live="polite"><button type="button" class="btn ghost sm chat-more" id="ch-more" hidden>${icon('chevron-up', 15)} 이전 대화</button><div id="ch-msgs"></div></div>
-      <form class="chat-in" id="ch-form"><textarea class="input" name="m" rows="1" maxlength="1000" placeholder="메시지 보내기" title="Enter 보내기 · Shift+Enter 줄바꿈" aria-label="메시지 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea><button class="btn primary" aria-label="보내기">${icon('send', 17)}</button></form>
+function tabChat(body, room, ctx, q) {
+  // 전체 채팅 / 1:1 채팅 (?with=상대ID). 1:1 메시지는 두 사람만 볼 수 있어요
+  const peerId = q?.get('with') || null;
+  const peerMember = peerId ? room.members.find((m) => m.id === peerId && !m.me) : null;
+  const peer = peerId ? { id: peerId, nick: peerMember?.nick || '나간 참여자', member: !!peerMember } : null;
+  const href = (id) => `#/room/${esc(room.id)}?tab=chat${id ? `&with=${esc(id)}` : ''}`;
+  const others = room.members.filter((m) => !m.me);
+  body.innerHTML = `<div class="chat-rooms fsel" id="ch-peers" role="tablist" aria-label="채팅 상대">
+      <a class="fsel-c ${peer ? '' : 'on'}" href="${href(null)}">${icon('users', 14)} 전체 채팅</a>
+      ${others.map((m) => `<a class="fsel-c ${peer?.id === m.id ? 'on' : ''}" href="${href(m.id)}" data-peer="${esc(m.id)}">${icon('user', 14)} ${esc(m.nick)}<span class="nbadge" hidden></span></a>`).join('')}
+      ${peer && !peer.member ? `<a class="fsel-c on" href="${href(peer.id)}">${icon('user', 14)} ${esc(peer.nick)}</a>` : ''}
     </div>
-    <p class="muted small">${icon('info', 13)} 참여자끼리만 보여요. 작업실마다 최근 3000개까지 보관해요.</p>`;
+    ${others.length ? '' : `<p class="muted small">${icon('info', 13)} 다른 참여자가 들어오면 이름을 눌러 1:1 채팅을 할 수 있어요.</p>`}
+    <div class="chat card">
+      <div class="chat-log" id="ch-log" aria-live="polite"><button type="button" class="btn ghost sm chat-more" id="ch-more" hidden>${icon('chevron-up', 15)} 이전 대화</button><div id="ch-msgs"></div></div>
+      <form class="chat-in" id="ch-form"><textarea class="input" name="m" rows="1" maxlength="1000" placeholder="${peer ? `${esc(peer.nick)} 님에게 1:1 메시지` : '전체에게 메시지 보내기'}" ${peer && !peer.member ? 'disabled' : ''} title="Enter 보내기 · Shift+Enter 줄바꿈" aria-label="메시지 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea><button class="btn primary" aria-label="보내기">${icon('send', 17)}</button></form>
+    </div>
+    <p class="muted small">${icon('info', 13)} ${peer ? `<b>${esc(peer.nick)}</b> 님과 나만 볼 수 있는 1:1 채팅이에요. 작업실 주인도 볼 수 없어요.${peer.member ? '' : ' 상대가 작업실을 나가서 더 보낼 수 없어요.'}` : '참여자 모두가 보는 전체 채팅이에요.'} 작업실마다 최근 3000개까지 보관해요.</p>`;
+  // 1:1 상대별 안 읽은 수
+  const dmBadges = async () => {
+    try {
+      const list = await rpc('room_dm_list', { p_room: room.id });
+      if (!ctx.alive) return;
+      list.forEach((d) => { const b = body.querySelector(`[data-peer="${CSS.escape(d.id)}"] .nbadge`); if (b) { b.textContent = d.unread > 99 ? '99+' : String(d.unread); b.hidden = !(+d.unread) || d.id === peer?.id; } });
+    } catch { /* 조용히 */ }
+  };
   const log = body.querySelector('#ch-log');
   const msgs = body.querySelector('#ch-msgs');
   let last = 0; let first = 0; let busy = false;
@@ -472,7 +515,7 @@ function tabChat(body, room, ctx) {
     return `${sep}<div class="msg ${m.mine ? 'me' : ''} ${same ? 'cont' : ''}" data-id="${m.id}">
       ${same || m.mine ? '' : `<span class="msg-nick">${esc(m.nick)}</span>`}
       <span class="msg-b">${esc(m.body).replace(/\n/g, '<br>')}</span><span class="msg-t">${clock(m.at)}</span>
-      ${m.mine || room.role === 'owner' ? `<button type="button" class="msg-x" data-del title="지우기" aria-label="메시지 지우기">${icon('x', 12)}</button>` : ''}
+      ${m.mine || (room.role === 'owner' && !peer) ? `<button type="button" class="msg-x" data-del title="지우기" aria-label="메시지 지우기">${icon('x', 12)}</button>` : ''}
     </div>`;
   };
   let all = [];
@@ -484,7 +527,7 @@ function tabChat(body, room, ctx) {
     if (busy || !ctx.alive) return;
     busy = true;
     try {
-      const got = await rpc('room_chat_since', { p_room: room.id, p_after: last });
+      const got = await rpc('room_chat_since', { p_room: room.id, p_after: last, p_peer: peer?.id || null });
       if (!ctx.alive) return;
       if (got.length) {
         const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -498,7 +541,7 @@ function tabChat(body, room, ctx) {
   };
   body.querySelector('#ch-more').onclick = async (e) => {
     try {
-      const older = await rpc('room_chat_before', { p_room: room.id, p_before: first });
+      const older = await rpc('room_chat_before', { p_room: room.id, p_before: first, p_peer: peer?.id || null });
       if (older.length) { const h = log.scrollHeight; all = older.concat(all); first = all[0].id; render(false); log.scrollTop = log.scrollHeight - h; }
       e.target.closest('button').hidden = older.length < 50;
     } catch (er) { toast(errMsg(er), 'error'); }
@@ -512,7 +555,7 @@ function tabChat(body, room, ctx) {
     e.preventDefault();
     const m = ta.value.trim(); if (!m) return;
     ta.value = ''; grow();
-    try { await rpc('room_chat_send', { p_room: room.id, p_body: m }); await poll(); } catch (er) { ta.value = m; toast(errMsg(er), 'error'); }
+    try { await rpc('room_chat_send', { p_room: room.id, p_body: m, p_to: peer?.id || null }); await poll(); } catch (er) { ta.value = m; toast(errMsg(er), 'error'); }
     ta.focus();
   };
   msgs.addEventListener('click', async (e) => {
@@ -522,8 +565,10 @@ function tabChat(body, room, ctx) {
     try { await rpc('room_chat_delete', { p_id: id }); all = all.filter((m) => m.id !== id); render(false); } catch (er) { toast(errMsg(er), 'error'); }
   });
   poll(true);
-  // 새 메시지 확인: 화면이 보일 때 4초마다 (안 보이면 쉼)
-  ctx.timers.push(setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 4000));
+  dmBadges();
+  // 새 메시지 확인: 화면이 보일 때 4초마다, 1:1 안 읽은 수는 12초마다 (안 보이면 쉼)
+  let tick = 0;
+  ctx.timers.push(setInterval(() => { if (document.visibilityState !== 'visible') return; poll(); if (++tick % 3 === 0) dmBadges(); }, 4000));
 }
 
 // ----- 참여자 · 설정 -----
@@ -541,6 +586,7 @@ function tabMembers(body, room, redraw) {
       <h3>${icon('users', 17)} 참여자 ${room.members.length}명 <span class="muted small">/ 30</span></h3>
       <ul class="mem-list">${room.members.map((m) => `<li data-u="${esc(m.id)}"><span class="mem-av">${esc((m.nick || '?').slice(0, 1))}</span><b>${esc(m.nick)}</b>${m.role === 'owner' ? ` <span class="chip">${icon('crown', 11)} 주인</span>` : ''}${m.me ? ' <span class="chip">나</span>' : ''}
         <span class="grow"></span><span class="muted small">${timeAgo(m.joined_at)} 참여</span>
+        ${m.me ? '' : `<a class="btn ghost sm" href="#/room/${esc(room.id)}?tab=chat&with=${esc(m.id)}">${icon('message-circle', 14)}<span class="hide-m">1:1 채팅</span></a>`}
         ${owner && !m.me ? `<button type="button" class="btn ghost sm danger" data-kick>${icon('user-x', 14)}<span class="hide-m">내보내기</span></button>` : ''}</li>`).join('')}</ul>
     </section>
     <section class="card pad room-actions">
@@ -580,7 +626,7 @@ function tabMembers(body, room, redraw) {
       actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '지우기', cls: 'danger', icon: 'trash', value: (w) => (w.querySelector('#rdel').value.trim() === room.name ? true : (toast('작업실 이름이 맞지 않아요', 'error'), false)) }],
     });
     if (!v) return;
-    try { await rpc('room_delete', { p_room: room.id }); toast('작업실을 지웠어요', 'ok'); location.hash = '#/rooms'; } catch (e) { toast(errMsg(e), 'error'); }
+    try { await removeRoomFolder(room.id).catch(() => {}); await rpc('room_delete', { p_room: room.id }); toast('작업실을 지웠어요', 'ok'); location.hash = '#/rooms'; } catch (e) { toast(errMsg(e), 'error'); }
   });
   $('#rm-leave')?.addEventListener('click', async () => {
     if (!(await confirmBox(`'${room.name}' 작업실에서 나갈까요? 내 투두와 비공개 글은 지워지고, 공개·비밀번호 글은 남아요. 다시 들어오려면 참여 코드가 필요해요.`, '나가기', true))) return;
