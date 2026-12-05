@@ -23,6 +23,7 @@ import * as Privacy from './views/privacy.js';
 import * as Community from './views/community.js';
 import * as Admin from './views/admin.js';
 import * as Trpg from './views/trpg.js';
+import * as Rooms from './views/rooms.js';
 
 const app = document.getElementById('app');
 let sb = null;
@@ -459,6 +460,7 @@ const NAV = [
     ['#/photos', 'images', '사진 모음', '모든 폴더의 사진 자료'],
     ['#/commissions', 'gift', '커미션', '위시리스트 · 신청 · 마감 관리'],
   ] },
+  { h: '#/rooms', ic: 'users', n: '공동작업실', d: '여럿이 함께 쓰는 작업실', badge: 'room' },
   { h: '#/bookmarks', ic: 'bookmark', n: '북마크', d: '모아 보기' },
   { h: '#/tools', ic: 'wand-sparkles', n: '글쓰기 도구', d: '글자 수 · 타이머 · 아이디어' },
 ];
@@ -474,6 +476,7 @@ function navHtml() {
   const closed = closedGroups();
   return navList().map((g) => {
     if (g.lock) return navLink(g.h, g.ic, g.n, g.d).replace('</a>', `<span class="nlock">${icon('lock', 13)}</span></a>`);
+    if (g.badge === 'room') return navLink(g.h, g.ic, g.n, g.d).replace('</a>', '<span class="nbadge" data-room-badge hidden></span></a>');
     if (!g.kids) return navLink(g.h, g.ic, g.n, g.d);
     const isClosed = closed.includes(g.key);
     return `<div class="grp${isClosed ? ' closed' : ''}" data-grp="${g.key}">
@@ -595,12 +598,13 @@ function mount() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); else pull(); });
   window.addEventListener('online', () => { flush(); pull({ force: true }); });
   // 전송량을 아끼기 위해 화면이 보일 때만 5분마다 확인 (바뀐 행만 받음)
-  setInterval(() => { if (document.visibilityState === 'visible') { pull(); Community.refreshMailBadge(); } }, 300000);
+  setInterval(() => { if (document.visibilityState === 'visible') { pull(); Community.refreshMailBadge(); Rooms.refreshRoomBadge(); } }, 300000);
   route();
   startImageHydrator();
   Notify.start();
   if (store.mode === 'cloud') {
     Community.refreshMailBadge();
+    Rooms.refreshRoomBadge();
     // TRPG 이용권 상태를 받아 메뉴에 반영 (잠김 / 사용 중 / 기간 끝남)
     Trpg.loadState().then(() => document.dispatchEvent(new Event('onote-nav'))).catch(() => {});
     Admin.adminStatus().then((st) => { const a = $('#nav-admin'); if (a && st.admin) a.hidden = false; }).catch(() => {});
@@ -651,7 +655,7 @@ function route() {
   const parts = path.split('/').filter(Boolean);
   document.querySelectorAll('[data-nav]').forEach((a) => {
     const h = a.dataset.nav.slice(1);
-    a.classList.toggle('on', h === '/' ? path === '/' : path.startsWith(h) || (h === '/list/story' && parts[0] === 's') || (h === '/list/plot' && parts[0] === 'p') || (h === '/folders' && parts[0] === 'folder'));
+    a.classList.toggle('on', h === '/' ? path === '/' : path.startsWith(h) || (h === '/list/story' && parts[0] === 's') || (h === '/list/plot' && parts[0] === 'p') || (h === '/folders' && parts[0] === 'folder') || (h === '/rooms' && parts[0] === 'room'));
   });
   // 접힌 카테고리 안의 메뉴를 보고 있으면 상위 카테고리를 표시
   document.querySelectorAll('.grp').forEach((g) => g.classList.toggle('has-on', !!g.querySelector('.grp-kids a.on')));
@@ -683,6 +687,8 @@ function route() {
       case 'settings': r = Settings.renderSettings(view, { signOut, setTheme, setLook, setFont, rememberLogin, setRememberLogin, editProfile: async () => { const v = await profileDialog({ current: store.profile }); if (v) { store.profile = v; location.reload(); } } }); break;
       case 'privacy': r = Privacy.renderPrivacy(view); break;
       case 'v': r = sb ? Share.renderViewer(view, parts[1], sb) : null; break;
+      case 'rooms': r = Rooms.renderRooms(view); break;
+      case 'room': r = Rooms.renderRoom(view, parts, q); break;
       case 'mail': r = Community.renderMail(view, q); break;
       case 'suggest': r = Community.renderSuggest(view); break;
       case 'admin': r = Admin.renderAdmin(view, q); break;

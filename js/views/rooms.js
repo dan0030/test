@@ -1,0 +1,589 @@
+// 공동작업실: 여러 명이 함께 쓰는 작업실 (개인 작업실과 따로 저장됨)
+// - 작업실 주인이 만든 참여 코드로 들어옴. 참여자끼리만 내용이 보임
+// - 글: 공개 / 비공개(쓴 사람만) / 비밀번호, 편집: 쓴 사람만 / 참여자 모두
+// - 마감 트래커 · 매일 투두 · 채팅
+// 데이터는 모두 서버 함수(RPC)로만 주고받음 (supabase/migration_rooms.sql)
+import { store } from '../store.js';
+import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce } from '../ui.js';
+import { pageHead } from '../common.js';
+import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
+
+const sb = () => store.sb;
+const cloud = () => store.mode === 'cloud' && !!sb();
+const pwMemo = new Map(); // 이번 접속 동안 입력한 글 비밀번호 (저장하지 않음)
+const COLORS = ['#7c6cf0', '#ef6f8f', '#f29b4b', '#e3b93c', '#4cb782', '#3fa7d6', '#8a8fa3'];
+
+const ERR = {
+  room_not_member: '이 작업실에 참여하고 있지 않아요.',
+  room_owner_only: '작업실 주인만 할 수 있어요.',
+  room_bad_code: '참여 코드가 맞지 않거나, 지금은 참여를 받지 않는 작업실이에요.',
+  room_own_limit: '작업실은 한 사람이 5개까지 만들 수 있어요.',
+  room_join_limit: '작업실은 20개까지 참여할 수 있어요.',
+  room_full: '이 작업실은 정원(30명)이 다 찼어요.',
+  room_owner_cannot_leave: '작업실 주인은 나갈 수 없어요. 작업실을 지우거나 그대로 두세요.',
+  room_post_not_found: '글을 찾을 수 없거나 볼 수 없는 글이에요.',
+  room_post_too_big: '글이 너무 길어요 (한 글 최대 약 500KB).',
+  room_post_limit: '이 작업실의 글이 1000개를 넘었어요.',
+  room_space: '이 작업실의 글 저장 공간(30MB)이 가득 찼어요.',
+  room_no_edit: '이 글을 고칠 권한이 없어요.',
+  room_conflict: '다른 참여자가 먼저 고쳤어요.',
+  room_need_password: '비밀번호를 넣어 주세요.',
+  room_bad_password: '비밀번호는 4~64자로 정해 주세요.',
+  room_bad_value: '설정 값이 올바르지 않아요.',
+  room_bad_nick: '닉네임을 적어 주세요.',
+  room_deadline_limit: '마감은 300개까지 등록할 수 있어요.',
+  room_todo_limit: '하루 투두는 50개까지 쓸 수 있어요.',
+  room_chat_slow: '채팅을 너무 빨리 보내고 있어요. 잠깐 쉬었다가 보내 주세요.',
+  room_chat_empty: '보낼 내용을 적어 주세요.',
+};
+const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
+async function rpc(fn, args) {
+  const { data, error } = await sb().rpc(fn, args);
+  if (error) throw error;
+  return data;
+}
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayDiff = (s) => Math.round((new Date(`${s}T12:00:00`) - new Date(`${today()}T12:00:00`)) / 86400000);
+const dLabel = (n) => (n === 0 ? 'D-DAY' : n > 0 ? `D-${n}` : `D+${-n}`);
+const dayText = (s) => { const d = new Date(`${s}T12:00:00`); return d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }); };
+const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const VIS = { public: ['globe', '공개', '참여자 모두 볼 수 있어요'], private: ['eye-off', '비공개', '나만 볼 수 있어요'], password: ['lock', '비밀번호', '비밀번호를 아는 참여자만 볼 수 있어요'] };
+const visChip = (v) => `<span class="chip rv-${v}">${icon(VIS[v][0], 12)} ${VIS[v][1]}</span>`;
+const editChip = (m) => (m === 'members' ? `<span class="chip">${icon('users', 12)} 함께 편집</span>` : '');
+const swatch = (c) => (c ? `style="--rc:${esc(c)}"` : '');
+const textLen = (html) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s/g, '').length; };
+
+function needCloud(root) {
+  root.innerHTML = `${pageHead('users', '공동작업실', '여럿이 함께 쓰는 작업실이에요.')}${emptyState('cloud-off', '체험 모드에서는 쓸 수 없어요', '회원가입 후 로그인하면 공동작업실을 만들거나 참여할 수 있어요.')}`;
+}
+
+// 메뉴의 안 읽은 채팅 수
+export async function refreshRoomBadge() {
+  if (!cloud()) return;
+  try {
+    const rooms = await rpc('my_rooms');
+    const n = (rooms || []).reduce((a, r) => a + (+r.unread || 0), 0);
+    document.querySelectorAll('[data-room-badge]').forEach((b) => { b.textContent = n > 99 ? '99+' : String(n); b.hidden = !n; });
+  } catch { /* 조용히 */ }
+}
+
+// ---------------- 작업실 목록 ----------------
+export function renderRooms(root) {
+  if (!cloud()) return needCloud(root);
+  root.innerHTML = `${pageHead('users', '공동작업실', '여럿이 함께 글을 쓰고, 마감·투두를 나누고, 채팅해요. 개인 작업실과는 따로 저장돼요.',
+    `<button class="btn ghost" id="rm-join">${icon('door-open', 18)} 참여 코드</button><button class="btn primary" id="rm-new">${icon('plus', 18)} 새 작업실</button>`)}
+    <div id="rm-list"><p class="muted">불러오는 중…</p></div>`;
+  const load = async () => {
+    const box = root.querySelector('#rm-list'); if (!box) return;
+    try {
+      const rooms = await rpc('my_rooms');
+      box.innerHTML = rooms.length ? `<div class="room-grid">${rooms.map((r) => `
+        <a class="room-card card" href="#/room/${esc(r.id)}" ${swatch(r.color)}>
+          <span class="rc-bar"></span>
+          <span class="rc-name">${esc(r.name)}${r.role === 'owner' ? ` <span class="chip">${icon('crown', 11)} 주인</span>` : ''}</span>
+          ${r.descr ? `<span class="rc-desc">${esc(r.descr)}</span>` : ''}
+          <span class="rc-meta">${icon('users', 13)} ${r.members}명${+r.soon ? ` · ${icon('calendar-clock', 13)} 일주일 안 마감 ${r.soon}` : ''}${+r.unread ? `<span class="nbadge">${r.unread > 99 ? '99+' : r.unread}</span>` : ''}</span>
+        </a>`).join('')}</div>`
+        : emptyState('users', '아직 참여한 작업실이 없어요', '새 작업실을 만들고 참여 코드를 친구에게 알려 주거나, 받은 참여 코드로 들어가 보세요.',
+          `<button class="btn primary" id="rm-new2">${icon('plus', 18)} 새 작업실 만들기</button>`);
+      box.querySelector('#rm-new2')?.addEventListener('click', create);
+    } catch (e) { box.innerHTML = emptyState('cloud-off', '작업실을 불러오지 못했어요', errMsg(e)); }
+  };
+  const create = async () => {
+    const v = await roomDialog();
+    if (!v) return;
+    try { const id = await rpc('room_create', { p_name: v.name, p_descr: v.descr, p_color: v.color, p_nick: v.nick }); toast('작업실을 만들었어요', 'ok'); location.hash = `#/room/${id}?tab=members`; } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  root.querySelector('#rm-new').onclick = create;
+  root.querySelector('#rm-join').onclick = async () => {
+    const v = await modal({
+      title: '참여 코드로 들어가기',
+      body: `<div class="form"><label class="lbl" for="rj-code">참여 코드 (8자리)</label><input class="input" id="rj-code" maxlength="8" autocomplete="off" placeholder="예: Ab3dE9xY">
+        <label class="lbl" for="rj-nick">이 작업실에서 쓸 닉네임</label><input class="input" id="rj-nick" maxlength="20" value="${esc(store.profile?.display_name || '')}">
+        <p class="muted small">참여자에게는 닉네임만 보이고, 로그인 아이디·이메일은 보이지 않아요.</p></div>`,
+      actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '들어가기', cls: 'primary', icon: 'door-open', value: (w) => ({ code: w.querySelector('#rj-code').value.trim(), nick: w.querySelector('#rj-nick').value.trim() }) }],
+    });
+    if (!v?.code) return;
+    try { const id = await rpc('room_join', { p_code: v.code, p_nick: v.nick }); toast('작업실에 들어왔어요', 'ok'); location.hash = `#/room/${id}`; } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  load();
+}
+
+function roomDialog(r = null) {
+  return modal({
+    title: r ? '작업실 정보 고치기' : '새 공동작업실',
+    body: `<div class="form">
+      <label class="lbl" for="rd-name">작업실 이름</label><input class="input" id="rd-name" maxlength="40" value="${esc(r?.name || '')}" placeholder="예: 겨울 합작 작업실">
+      <label class="lbl" for="rd-desc">소개 (선택)</label><textarea class="input" id="rd-desc" maxlength="300" rows="2">${esc(r?.descr || '')}</textarea>
+      <span class="lbl">색</span><div class="rd-colors">${COLORS.map((c, i) => `<label class="rd-c" style="--rc:${c}"><input type="radio" name="rd-color" value="${c}" ${(r?.color || COLORS[0]) === c || (!r && i === 0) ? 'checked' : ''}><span></span></label>`).join('')}</div>
+      ${r ? `<label class="check"><input type="checkbox" id="rd-open" ${r.join_open ? 'checked' : ''}><span>참여 코드로 새 참여자 받기</span></label>`
+    : `<label class="lbl" for="rd-nick">이 작업실에서 쓸 내 닉네임</label><input class="input" id="rd-nick" maxlength="20" value="${esc(store.profile?.display_name || '')}">
+         <p class="muted small">참여자에게는 닉네임만 보이고, 로그인 아이디·이메일은 보이지 않아요.</p>`}
+    </div>`,
+    actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
+      label: r ? '저장' : '만들기', cls: 'primary', icon: 'check', value: (w) => {
+        const name = w.querySelector('#rd-name').value.trim();
+        if (!name) { toast('작업실 이름을 적어 주세요', 'error'); return false; }
+        return { name, descr: w.querySelector('#rd-desc').value.trim(), color: w.querySelector('[name="rd-color"]:checked')?.value || '', nick: w.querySelector('#rd-nick')?.value.trim(), open: w.querySelector('#rd-open')?.checked };
+      },
+    }],
+  });
+}
+
+// ---------------- 작업실 화면 ----------------
+const TABS = [['posts', 'file-text', '글'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
+
+export function renderRoom(root, parts, q) {
+  if (!cloud()) { needCloud(root); return null; }
+  const id = parts[1];
+  if (parts[2] === 'new') { newPost(root, id); return null; }
+  if (parts[2] === 'p' && parts[4] === 'edit') return renderPostEdit(root, id, parts[3]);
+  if (parts[2] === 'p') { renderPostView(root, id, parts[3]); return null; }
+  const tab = TABS.some(([k]) => k === q.get('tab')) ? q.get('tab') : 'posts';
+  const ctx = { alive: true, timers: [] };
+  root.innerHTML = '<p class="muted">불러오는 중…</p>';
+  (async () => {
+    let room;
+    try { room = await rpc('room_get', { p_room: id }); } catch (e) { if (ctx.alive) root.innerHTML = emptyState('door-closed', '작업실을 열 수 없어요', errMsg(e), `<a class="btn primary" href="#/rooms">작업실 목록</a>`); return; }
+    if (!ctx.alive) return;
+    root.innerHTML = `
+      <header class="room-hero card" ${swatch(room.color)}>
+        <a class="btn ghost sm" href="#/rooms">${icon('arrow-left', 16)}<span>작업실 목록</span></a>
+        <h1>${esc(room.name)}</h1>
+        ${room.descr ? `<p class="muted">${esc(room.descr)}</p>` : ''}
+        <p class="small muted">${icon('users', 13)} ${room.members.length}명 · 나는 <b>${esc(room.nick)}</b>${room.role === 'owner' ? ` <span class="chip">${icon('crown', 11)} 주인</span>` : ''}</p>
+      </header>
+      <div class="tabs">${TABS.map(([k, ic, n]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/room/${esc(id)}?tab=${k}">${icon(ic, 16)} ${n}</a>`).join('')}</div>
+      <div id="room-body"></div>`;
+    const body = root.querySelector('#room-body');
+    const redraw = () => renderRoom(root, parts, q);
+    if (tab === 'posts') tabPosts(body, room, ctx);
+    if (tab === 'deadline') tabDeadline(body, room, ctx);
+    if (tab === 'todo') tabTodo(body, room, ctx, q);
+    if (tab === 'chat') tabChat(body, room, ctx);
+    if (tab === 'members') tabMembers(body, room, redraw);
+  })();
+  return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); } };
+}
+
+// ----- 글 목록 -----
+async function tabPosts(body, room, ctx) {
+  body.innerHTML = '<p class="muted">불러오는 중…</p>';
+  let posts;
+  try { posts = await rpc('room_posts', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '글을 불러오지 못했어요', errMsg(e)); return; }
+  if (!ctx.alive) return;
+  const add = `<a class="btn primary" href="#/room/${esc(room.id)}/new">${icon('plus', 18)} 새 글</a>`;
+  if (!posts.length) { body.innerHTML = emptyState('file-text', '아직 글이 없어요', '새 글을 쓰고 공개 범위와 편집 권한을 정해 보세요.', add); return; }
+  const filt = ['all', 'mine', 'shared'];
+  let f = 'all';
+  const draw = () => {
+    const list = posts.filter((p) => (f === 'mine' ? p.mine : f === 'shared' ? p.can_edit && !p.mine : true));
+    body.innerHTML = `<div class="toolbar-row">${add}<span class="grow"></span>
+        <div class="seg">${filt.map((k) => `<button type="button" class="seg-a ${f === k ? 'on' : ''}" data-f="${k}">${{ all: '전체', mine: '내 글', shared: '함께 편집' }[k]}</button>`).join('')}</div></div>
+      <div class="room-posts card">${list.map((p) => `
+        <a class="rp-row" href="#/room/${esc(room.id)}/p/${esc(p.id)}">
+          <span class="rp-t">${p.visibility === 'password' && !p.mine ? icon('lock', 14) : ''}${esc(p.title || '제목 없는 글')}</span>
+          <span class="rp-meta">${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${p.chars.toLocaleString()}자 · ${timeAgo(p.updated_at)}${p.updated_by !== p.author ? ` ${esc(p.updated_by)} 수정` : ''}</span></span>
+        </a>`).join('') || '<p class="muted pad">해당하는 글이 없어요.</p>'}</div>`;
+    body.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { f = b.dataset.f; draw(); }));
+  };
+  draw();
+}
+
+async function newPost(root, roomId) {
+  root.innerHTML = '<p class="muted">새 글을 만드는 중…</p>';
+  try {
+    const r = await rpc('room_post_save', { p_room: roomId, p_post: null, p_title: '', p_html: '', p_chars: 0 });
+    location.replace(`#/room/${roomId}/p/${r.id}/edit`);
+  } catch (e) { root.innerHTML = emptyState('cloud-off', '글을 만들지 못했어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); }
+}
+
+// 비밀번호 글: 비밀번호를 물어보고 다시 불러옴
+async function getPost(postId, ask = true) {
+  let pw = pwMemo.get(postId) || null;
+  for (;;) {
+    const p = await rpc('room_post_get', { p_post: postId, p_pw: pw });
+    if (!p.locked) { if (pw) pwMemo.set(postId, pw); return p; }
+    if (!ask) return p;
+    if (p.locked === 'wait') { toast('비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 시도해 주세요.', 'error'); return p; }
+    if (p.locked === 'wrong') toast('비밀번호가 맞지 않아요', 'error');
+    pw = await modal({
+      title: '비밀번호가 걸린 글',
+      body: `<div class="form"><p><b>${esc(p.title || '제목 없는 글')}</b> <span class="muted small">· ${esc(p.author)}</span></p><label class="lbl" for="pp-pw">비밀번호</label><input class="input" id="pp-pw" type="password" autocomplete="off"></div>`,
+      actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '열기', cls: 'primary', icon: 'lock-open', value: (w) => w.querySelector('#pp-pw').value || false }],
+      onOpen: (w, close) => w.querySelector('#pp-pw').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.value) { e.preventDefault(); close(e.target.value); } }),
+    });
+    if (!pw) return p;
+  }
+}
+
+async function renderPostView(root, roomId, postId) {
+  root.innerHTML = '<p class="muted">불러오는 중…</p>';
+  let p;
+  try { p = await getPost(postId); } catch (e) { root.innerHTML = emptyState('file-x', '글을 열 수 없어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); return; }
+  if (p.locked) { root.innerHTML = emptyState('lock', '비밀번호가 걸린 글이에요', '비밀번호를 아는 참여자만 볼 수 있어요.', `<button class="btn primary" id="pv-retry">${icon('lock-open', 16)} 비밀번호 넣기</button> <a class="btn ghost" href="#/room/${esc(roomId)}">작업실로</a>`); root.querySelector('#pv-retry').onclick = () => renderPostView(root, roomId, postId); return; }
+  root.innerHTML = `
+    <div class="edit-head">
+      <a class="btn ghost sm" href="#/room/${esc(roomId)}">${icon('arrow-left', 16)}<span>작업실</span></a>
+      <span class="grow"></span>
+      ${p.mine ? `<button class="btn ghost sm danger" id="pv-del">${icon('trash', 15)}<span class="hide-m">삭제</span></button>` : ''}
+      ${p.can_edit ? `<a class="btn primary sm" href="#/room/${esc(roomId)}/p/${esc(p.id)}/edit">${icon('pencil', 16)}<span>편집</span></a>` : ''}
+    </div>
+    <article class="room-doc card">
+      <h1>${esc(p.title || '제목 없는 글')}</h1>
+      <p class="rp-meta">${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)} ${esc(p.updated_by)} 수정</span></p>
+      <div class="room-text">${cleanInlineHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
+    </article>`;
+  root.querySelector('#pv-del')?.addEventListener('click', () => deletePost(roomId, p));
+}
+
+async function deletePost(roomId, p) {
+  if (!(await confirmBox(`'${p.title || '제목 없는 글'}' 글을 지울까요? 참여자 모두에게서 사라지고 되돌릴 수 없어요.`, '삭제', true))) return;
+  try { await rpc('room_post_delete', { p_post: p.id }); toast('지웠어요', 'ok'); location.hash = `#/room/${roomId}`; } catch (e) { toast(errMsg(e), 'error'); }
+}
+
+// ----- 글 편집 (자동 저장 + 동시 편집 충돌 확인) -----
+function renderPostEdit(view, roomId, postId) {
+  const root = document.createElement('div');
+  view.replaceChildren(root);
+  root.innerHTML = '<p class="muted">불러오는 중…</p>';
+  const st = { alive: true, p: null, dirty: false, saving: false, conflict: false };
+  const save = async ({ force = false, quiet = true } = {}) => {
+    if (!st.p || st.saving || (!st.dirty && !force) || (st.conflict && !force)) return;
+    st.saving = true; setState('저장 중…');
+    const area = root.querySelector('.rp-area');
+    const html = cleanInlineHtml(area.innerHTML);
+    const title = root.querySelector('#rp-title').value;
+    st.dirty = false;
+    try {
+      const r = await rpc('room_post_save', { p_room: roomId, p_post: st.p.id, p_title: title, p_html: html, p_chars: textLen(html), p_version: st.p.version, p_pw: pwMemo.get(st.p.id) || null, p_force: force });
+      if (r.error) throw new Error('room_no_edit');
+      st.p.version = r.version; st.conflict = false;
+      setState(`저장됨 · ${clock(new Date().toISOString())}`);
+      if (!quiet) toast('저장했어요', 'ok');
+    } catch (e) {
+      st.dirty = true;
+      if (String(e.message).includes('room_conflict')) { st.conflict = true; setState('다른 참여자가 고쳤어요'); onConflict(); } else { setState('저장 못 함'); toast(errMsg(e), 'error'); }
+    } finally { st.saving = false; }
+  };
+  const later = debounce(() => save(), 2500);
+  const setState = (t) => { const s = root.querySelector('#rp-state'); if (s) s.textContent = t; };
+  const onConflict = async () => {
+    const v = await modal({
+      title: '다른 참여자가 먼저 고쳤어요',
+      body: '<p>이 글을 편집하는 동안 다른 참여자가 저장했어요.</p><ul class="share-notes"><li><b>최신 내용 불러오기</b>: 상대가 고친 내용을 불러와요. 내가 방금 쓴 내용은 복사해 두었다가 다시 붙여넣어 주세요.</li><li><b>내 내용으로 덮어쓰기</b>: 상대가 고친 내용이 사라져요.</li></ul>',
+      actions: [{ label: '내 내용 복사', cls: 'ghost', icon: 'copy', value: async () => { try { await navigator.clipboard.writeText(root.querySelector('.rp-area').innerText); toast('복사했어요', 'ok'); } catch { toast('복사하지 못했어요', 'error'); } return false; } },
+        { label: '덮어쓰기', cls: 'ghost danger', value: () => 'force' }, { label: '최신 내용 불러오기', cls: 'primary', icon: 'refresh-cw', value: () => 'reload' }],
+    });
+    if (!st.alive) return;
+    if (v === 'force') save({ force: true, quiet: false });
+    else if (v === 'reload') { st.dirty = false; st.conflict = false; load(); }
+  };
+  const load = async () => {
+    let p;
+    try { p = await getPost(postId); } catch (e) { root.innerHTML = emptyState('file-x', '글을 열 수 없어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); return; }
+    if (!st.alive) return;
+    if (p.locked || !p.can_edit) { location.replace(`#/room/${roomId}/p/${postId}`); return; }
+    st.p = p;
+    root.innerHTML = `
+      <div class="edit-head">
+        <a class="btn ghost sm" href="#/room/${esc(roomId)}/p/${esc(p.id)}">${icon('eye', 16)}<span>보기</span></a>
+        <span class="type-tag">${icon('users', 14)} 공동작업실 글</span>
+        <span class="grow"></span>
+        <span class="muted small" id="rp-state">${p.edit_mode === 'members' ? '함께 편집 · 자동 저장' : '자동 저장'}</span>
+        ${p.mine ? `<button class="btn ghost sm" id="rp-set">${icon('settings-2', 15)}<span class="hide-m">공개·편집 설정</span></button><button class="btn ghost sm danger" id="rp-del">${icon('trash', 15)}</button>` : ''}
+        <button class="btn primary sm" id="rp-save">${icon('check', 15)}<span>저장</span></button>
+      </div>
+      <div class="ssul-form card">
+        <input class="input title-in" id="rp-title" value="${esc(p.title || '')}" placeholder="글 제목" maxlength="200">
+        <p class="rp-meta">${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${p.mine ? '내 글' : `${esc(p.author)}의 글 · 함께 편집 중`} · 마지막 수정 ${esc(p.updated_by)} ${timeAgo(p.updated_at)}</span></p>
+        <div class="rich">${richToolsHTML()}<div class="input rich-area rp-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="글 내용" data-ph="내용을 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${cleanInlineHtml(p.html)}</div></div>
+      </div>`;
+    bindRich(root);
+    root.querySelector('#rp-set')?.addEventListener('click', async () => { await save(); const ok = await postSettings(st.p); if (ok) load(); });
+    root.querySelector('#rp-del')?.addEventListener('click', () => deletePost(roomId, st.p));
+    root.querySelector('#rp-save').onclick = () => { st.dirty = true; save({ quiet: false }); };
+    if (!p.title) root.querySelector('#rp-title').focus();
+  };
+  root.addEventListener('input', (e) => { if (e.target.closest('#rp-title, .rp-area')) { st.dirty = true; setState('고치는 중…'); later(); } });
+  load();
+  return { cleanup: () => { st.alive = false; if (st.dirty && !st.conflict) save(); } };
+}
+
+async function postSettings(p) {
+  const v = await modal({
+    title: '공개 범위 · 편집 권한',
+    body: `<div class="form">
+      <span class="lbl">누가 볼 수 있나요?</span>
+      ${Object.entries(VIS).map(([k, [ic, n, d]]) => `<label class="radio-card"><input type="radio" name="ps-vis" value="${k}" ${p.visibility === k ? 'checked' : ''}><span>${icon(ic, 16)} <b>${n}</b><small>${d}</small></span></label>`).join('')}
+      <div id="ps-pw-row" ${p.visibility === 'password' ? '' : 'hidden'}><label class="lbl" for="ps-pw">비밀번호 ${p.has_pw ? '(바꿀 때만 적기)' : ''}</label><input class="input" id="ps-pw" type="password" maxlength="64" autocomplete="new-password" placeholder="4자 이상"></div>
+      <span class="lbl">누가 고칠 수 있나요?</span>
+      <label class="radio-card"><input type="radio" name="ps-edit" value="author" ${p.edit_mode !== 'members' ? 'checked' : ''}><span>${icon('user', 16)} <b>나만</b><small>다른 참여자는 읽기만 해요</small></span></label>
+      <label class="radio-card"><input type="radio" name="ps-edit" value="members" ${p.edit_mode === 'members' ? 'checked' : ''}><span>${icon('users', 16)} <b>참여자 모두</b><small>볼 수 있는 참여자 누구나 함께 고쳐요 (비공개 글은 나만)</small></span></label>
+      <p class="muted small">비밀번호는 서버에 암호화해서 저장해요. 작업실 주인도 비밀번호 없이는 내용을 볼 수 없어요.</p>
+    </div>`,
+    actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
+      label: '저장', cls: 'primary', icon: 'check', value: (w) => {
+        const vis = w.querySelector('[name="ps-vis"]:checked').value;
+        const pw = w.querySelector('#ps-pw').value;
+        if (vis === 'password' && !pw && !p.has_pw) { toast('비밀번호를 정해 주세요', 'error'); return false; }
+        if (pw && (pw.length < 4 || pw.length > 64)) { toast('비밀번호는 4~64자로 정해 주세요', 'error'); return false; }
+        return { vis, pw, edit: w.querySelector('[name="ps-edit"]:checked').value };
+      },
+    }],
+    onOpen: (w) => w.querySelectorAll('[name="ps-vis"]').forEach((r) => r.addEventListener('change', () => { w.querySelector('#ps-pw-row').hidden = w.querySelector('[name="ps-vis"]:checked').value !== 'password'; })),
+  });
+  if (!v) return false;
+  try {
+    await rpc('room_post_settings', { p_post: p.id, p_visibility: v.vis, p_edit_mode: v.edit, p_password: v.pw || null });
+    toast('설정을 바꿨어요', 'ok');
+    return true;
+  } catch (e) { toast(errMsg(e), 'error'); return false; }
+}
+
+// ----- 마감 트래커 -----
+async function tabDeadline(body, room, ctx) {
+  const load = async () => {
+    let list;
+    try { list = await rpc('room_deadlines', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '마감을 불러오지 못했어요', errMsg(e)); return; }
+    if (!ctx.alive) return;
+    const open = list.filter((d) => !d.done);
+    const done = list.filter((d) => d.done);
+    const row = (d) => {
+      const n = dayDiff(d.due);
+      const cls = d.done ? 'done' : n < 0 ? 'over' : n <= 3 ? 'soon' : '';
+      return `<div class="dl-row ${cls}" data-id="${esc(d.id)}">
+        <label class="dl-check"><input type="checkbox" data-done ${d.done ? 'checked' : ''} aria-label="완료"><span></span></label>
+        <span class="dl-d">${d.done ? '완료' : dLabel(n)}</span>
+        <span class="dl-main"><b>${esc(d.title)}</b><small class="muted">${dayText(d.due)} · ${esc(d.by)}${d.note ? ` · ${esc(d.note)}` : ''}</small></span>
+        <button type="button" class="icon-btn sm" data-edit title="고치기" aria-label="고치기">${icon('pencil', 15)}</button>
+        ${d.mine || room.role === 'owner' ? `<button type="button" class="icon-btn sm danger" data-del title="지우기" aria-label="지우기">${icon('trash', 15)}</button>` : ''}
+      </div>`;
+    };
+    body.innerHTML = `
+      <form class="dl-add card" id="dl-add">
+        <input class="input" name="title" maxlength="120" placeholder="마감 이름 (예: 합작 원고 1차)" required>
+        <input class="input" type="date" name="due" value="${addDays(today(), 7)}" required>
+        <input class="input" name="note" maxlength="300" placeholder="메모 (선택)">
+        <button class="btn primary">${icon('plus', 16)} 추가</button>
+      </form>
+      <p class="muted small">${icon('info', 13)} 참여자 모두가 함께 추가하고 완료 표시를 할 수 있어요.</p>
+      ${open.length ? `<div class="dl-list card">${open.map(row).join('')}</div>` : emptyState('calendar-check', '다가오는 마감이 없어요', '위에서 마감을 추가해 보세요.')}
+      ${done.length ? `<details class="dl-done"><summary>완료한 마감 ${done.length}</summary><div class="dl-list card">${done.map(row).join('')}</div></details>` : ''}`;
+    body.querySelector('#dl-add').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try { await rpc('room_deadline_save', { p_room: room.id, p_id: null, p_title: f.title.value.trim(), p_due: f.due.value, p_note: f.note.value.trim(), p_done: false }); load(); } catch (er) { toast(errMsg(er), 'error'); }
+    };
+    const find = (el) => list.find((d) => d.id === el.closest('[data-id]').dataset.id);
+    body.querySelectorAll('[data-done]').forEach((c) => c.addEventListener('change', async () => {
+      const d = find(c);
+      try { await rpc('room_deadline_save', { p_room: room.id, p_id: d.id, p_title: d.title, p_due: d.due, p_note: d.note, p_done: c.checked }); load(); } catch (er) { toast(errMsg(er), 'error'); }
+    }));
+    body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', async () => {
+      const d = find(b);
+      const v = await modal({
+        title: '마감 고치기',
+        body: `<div class="form"><label class="lbl" for="de-t">마감 이름</label><input class="input" id="de-t" maxlength="120" value="${esc(d.title)}">
+          <label class="lbl" for="de-d">날짜</label><input class="input" id="de-d" type="date" value="${esc(d.due)}">
+          <label class="lbl" for="de-n">메모</label><input class="input" id="de-n" maxlength="300" value="${esc(d.note)}"></div>`,
+        actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '저장', cls: 'primary', icon: 'check', value: (w) => ({ t: w.querySelector('#de-t').value.trim(), d: w.querySelector('#de-d').value, n: w.querySelector('#de-n').value.trim() }) }],
+      });
+      if (!v?.t || !v.d) return;
+      try { await rpc('room_deadline_save', { p_room: room.id, p_id: d.id, p_title: v.t, p_due: v.d, p_note: v.n, p_done: d.done }); load(); } catch (er) { toast(errMsg(er), 'error'); }
+    }));
+    body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      const d = find(b);
+      if (!(await confirmBox(`'${d.title}' 마감을 지울까요?`, '삭제', true))) return;
+      try { await rpc('room_deadline_delete', { p_id: d.id }); load(); } catch (er) { toast(errMsg(er), 'error'); }
+    }));
+  };
+  body.innerHTML = '<p class="muted">불러오는 중…</p>';
+  load();
+}
+
+// ----- 매일 투두 -----
+async function tabTodo(body, room, ctx, q) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(q.get('d') || '') ? q.get('d') : today();
+  const href = (d) => `#/room/${esc(room.id)}?tab=todo${d === today() ? '' : `&d=${d}`}`;
+  const load = async () => {
+    let list;
+    try { list = await rpc('room_todos', { p_room: room.id, p_day: day }); } catch (e) { body.innerHTML = emptyState('cloud-off', '투두를 불러오지 못했어요', errMsg(e)); return; }
+    if (!ctx.alive) return;
+    const mine = list.filter((t) => t.mine);
+    const others = new Map();
+    list.filter((t) => !t.mine).forEach((t) => { if (!others.has(t.nick)) others.set(t.nick, []); others.get(t.nick).push(t); });
+    const prog = (ts) => `<span class="muted small">${ts.filter((t) => t.done).length}/${ts.length}</span>`;
+    const item = (t, edit) => `<li class="td-row ${t.done ? 'done' : ''}" data-id="${esc(t.id)}">
+        <label class="dl-check"><input type="checkbox" ${edit ? 'data-tick' : 'disabled'} ${t.done ? 'checked' : ''} aria-label="완료"><span></span></label>
+        <span class="td-t">${esc(t.body)}</span>
+        ${edit ? `<button type="button" class="icon-btn sm danger" data-del aria-label="지우기" title="지우기">${icon('x', 14)}</button>` : ''}
+      </li>`;
+    body.innerHTML = `
+      <div class="td-nav">
+        <a class="icon-btn" href="${href(addDays(day, -1))}" aria-label="전날">${icon('chevron-left', 18)}</a>
+        <b>${dayText(day)}${day === today() ? ' (오늘)' : ''}</b>
+        <a class="icon-btn" href="${href(addDays(day, 1))}" aria-label="다음 날">${icon('chevron-right', 18)}</a>
+        ${day !== today() ? `<a class="btn ghost sm" href="${href(today())}">오늘로</a>` : ''}
+      </div>
+      <div class="td-grid">
+        <section class="td-card card td-me"><h3>${icon('user', 16)} 나 (${esc(room.nick)}) ${prog(mine)}</h3>
+          <ul class="td-list">${mine.map((t) => item(t, true)).join('')}</ul>
+          <form id="td-add" class="td-add"><input class="input" name="b" maxlength="200" placeholder="할 일을 적고 Enter" autocomplete="off"><button class="btn primary sm" aria-label="추가">${icon('plus', 16)}</button></form>
+        </section>
+        ${[...others].map(([nick, ts]) => `<section class="td-card card"><h3>${icon('user', 16)} ${esc(nick)} ${prog(ts)}</h3><ul class="td-list">${ts.map((t) => item(t, false)).join('')}</ul></section>`).join('')}
+      </div>
+      ${others.size ? '' : '<p class="muted small">다른 참여자가 이 날 쓴 투두는 여기에 함께 보여요.</p>'}`;
+    const inp = body.querySelector('#td-add input');
+    body.querySelector('#td-add').onsubmit = async (e) => {
+      e.preventDefault();
+      const b = inp.value.trim(); if (!b) return;
+      inp.disabled = true;
+      try { await rpc('room_todo_add', { p_room: room.id, p_day: day, p_body: b }); await load(); body.querySelector('#td-add input')?.focus(); } catch (er) { toast(errMsg(er), 'error'); inp.disabled = false; }
+    };
+    body.querySelectorAll('[data-tick]').forEach((c) => c.addEventListener('change', async () => {
+      try { await rpc('room_todo_set', { p_id: c.closest('[data-id]').dataset.id, p_body: null, p_done: c.checked }); c.closest('li').classList.toggle('done', c.checked); load(); } catch (er) { toast(errMsg(er), 'error'); }
+    }));
+    body.querySelectorAll('.td-me [data-del]').forEach((b) => b.addEventListener('click', async () => {
+      try { await rpc('room_todo_delete', { p_id: b.closest('[data-id]').dataset.id }); load(); } catch (er) { toast(errMsg(er), 'error'); }
+    }));
+  };
+  body.innerHTML = '<p class="muted">불러오는 중…</p>';
+  load();
+  // 다른 참여자의 체크가 보이도록 화면이 보일 때 1분마다 새로 고침
+  ctx.timers.push(setInterval(() => { if (document.visibilityState === 'visible' && !body.contains(document.activeElement)) load(); }, 60000));
+}
+
+// ----- 채팅 -----
+function tabChat(body, room, ctx) {
+  body.innerHTML = `<div class="chat card">
+      <div class="chat-log" id="ch-log" aria-live="polite"><button type="button" class="btn ghost sm chat-more" id="ch-more" hidden>${icon('chevron-up', 15)} 이전 대화</button><div id="ch-msgs"></div></div>
+      <form class="chat-in" id="ch-form"><textarea class="input" name="m" rows="1" maxlength="1000" placeholder="메시지 보내기" title="Enter 보내기 · Shift+Enter 줄바꿈" aria-label="메시지 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea><button class="btn primary" aria-label="보내기">${icon('send', 17)}</button></form>
+    </div>
+    <p class="muted small">${icon('info', 13)} 참여자끼리만 보여요. 작업실마다 최근 3000개까지 보관해요.</p>`;
+  const log = body.querySelector('#ch-log');
+  const msgs = body.querySelector('#ch-msgs');
+  let last = 0; let first = 0; let busy = false;
+  const msgHtml = (m, prev) => {
+    const day = new Date(m.at).toDateString();
+    const sep = !prev || new Date(prev.at).toDateString() !== day ? `<div class="chat-day">${new Date(m.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })}</div>` : '';
+    const same = prev && prev.user === m.user && !sep && new Date(m.at) - new Date(prev.at) < 300000;
+    return `${sep}<div class="msg ${m.mine ? 'me' : ''} ${same ? 'cont' : ''}" data-id="${m.id}">
+      ${same || m.mine ? '' : `<span class="msg-nick">${esc(m.nick)}</span>`}
+      <span class="msg-b">${esc(m.body).replace(/\n/g, '<br>')}</span><span class="msg-t">${clock(m.at)}</span>
+      ${m.mine || room.role === 'owner' ? `<button type="button" class="msg-x" data-del title="지우기" aria-label="메시지 지우기">${icon('x', 12)}</button>` : ''}
+    </div>`;
+  };
+  let all = [];
+  const render = (stick) => {
+    msgs.innerHTML = all.map((m, i) => msgHtml(m, all[i - 1])).join('') || '<p class="muted center pad">첫 메시지를 보내 보세요.</p>';
+    if (stick) log.scrollTop = log.scrollHeight;
+  };
+  const poll = async (initial = false) => {
+    if (busy || !ctx.alive) return;
+    busy = true;
+    try {
+      const got = await rpc('room_chat_since', { p_room: room.id, p_after: last });
+      if (!ctx.alive) return;
+      if (got.length) {
+        const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+        all = all.concat(got.filter((m) => !all.some((x) => x.id === m.id)));
+        last = all[all.length - 1].id; first = all[0].id;
+        render(initial || atBottom || got.some((m) => m.mine));
+        if (initial) body.querySelector('#ch-more').hidden = got.length < 50;
+        refreshRoomBadge();
+      } else if (initial) render(true);
+    } catch (e) { if (initial) msgs.innerHTML = emptyState('cloud-off', '채팅을 불러오지 못했어요', errMsg(e)); } finally { busy = false; }
+  };
+  body.querySelector('#ch-more').onclick = async (e) => {
+    try {
+      const older = await rpc('room_chat_before', { p_room: room.id, p_before: first });
+      if (older.length) { const h = log.scrollHeight; all = older.concat(all); first = all[0].id; render(false); log.scrollTop = log.scrollHeight - h; }
+      e.target.closest('button').hidden = older.length < 50;
+    } catch (er) { toast(errMsg(er), 'error'); }
+  };
+  const form = body.querySelector('#ch-form');
+  const ta = form.m;
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(140, ta.scrollHeight + 2)}px`; };
+  ta.addEventListener('input', grow);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const m = ta.value.trim(); if (!m) return;
+    ta.value = ''; grow();
+    try { await rpc('room_chat_send', { p_room: room.id, p_body: m }); await poll(); } catch (er) { ta.value = m; toast(errMsg(er), 'error'); }
+    ta.focus();
+  };
+  msgs.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    const id = +b.closest('[data-id]').dataset.id;
+    if (!(await confirmBox('이 메시지를 지울까요?', '삭제', true))) return;
+    try { await rpc('room_chat_delete', { p_id: id }); all = all.filter((m) => m.id !== id); render(false); } catch (er) { toast(errMsg(er), 'error'); }
+  });
+  poll(true);
+  // 새 메시지 확인: 화면이 보일 때 4초마다 (안 보이면 쉼)
+  ctx.timers.push(setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 4000));
+}
+
+// ----- 참여자 · 설정 -----
+function tabMembers(body, room, redraw) {
+  const owner = room.role === 'owner';
+  body.innerHTML = `
+    ${owner ? `<section class="card pad room-code">
+      <h3>${icon('key-round', 17)} 참여 코드</h3>
+      <p class="muted small">이 코드를 받은 사람은 공동작업실 메뉴의 '참여 코드'에서 들어올 수 있어요. 코드는 주인에게만 보여요.</p>
+      <div class="share-link"><input class="input" readonly value="${esc(room.join_code)}" id="rm-code" aria-label="참여 코드"><button class="btn primary" id="rm-copy">${icon('copy', 15)} 복사</button></div>
+      <p>${room.join_open ? `<span class="chip ok">${icon('circle-check', 12)} 참여 받는 중</span>` : `<span class="chip">${icon('lock', 12)} 참여 닫힘</span>`}
+        <button class="btn ghost sm" id="rm-regen">${icon('refresh-cw', 14)} 새 코드로 바꾸기</button></p>
+    </section>` : ''}
+    <section class="card pad">
+      <h3>${icon('users', 17)} 참여자 ${room.members.length}명 <span class="muted small">/ 30</span></h3>
+      <ul class="mem-list">${room.members.map((m) => `<li data-u="${esc(m.id)}"><span class="mem-av">${esc((m.nick || '?').slice(0, 1))}</span><b>${esc(m.nick)}</b>${m.role === 'owner' ? ` <span class="chip">${icon('crown', 11)} 주인</span>` : ''}${m.me ? ' <span class="chip">나</span>' : ''}
+        <span class="grow"></span><span class="muted small">${timeAgo(m.joined_at)} 참여</span>
+        ${owner && !m.me ? `<button type="button" class="btn ghost sm danger" data-kick>${icon('user-x', 14)}<span class="hide-m">내보내기</span></button>` : ''}</li>`).join('')}</ul>
+    </section>
+    <section class="card pad room-actions">
+      <button class="btn ghost" id="rm-nick">${icon('pencil', 15)} 내 닉네임 바꾸기</button>
+      ${owner ? `<button class="btn ghost" id="rm-edit">${icon('settings-2', 15)} 작업실 정보 · 참여 받기</button><button class="btn ghost danger" id="rm-del">${icon('trash', 15)} 작업실 지우기</button>`
+    : `<button class="btn ghost danger" id="rm-leave">${icon('log-out', 15)} 작업실 나가기</button>`}
+    </section>`;
+  const $ = (s) => body.querySelector(s);
+  $('#rm-copy')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(room.join_code); toast('참여 코드를 복사했어요', 'ok'); } catch { $('#rm-code').select(); } });
+  $('#rm-regen')?.addEventListener('click', async () => {
+    if (!(await confirmBox('새 참여 코드를 만들까요? 예전 코드로는 더 이상 들어올 수 없어요.', '새 코드'))) return;
+    try { await rpc('room_new_code', { p_room: room.id }); toast('새 코드를 만들었어요', 'ok'); redraw(); } catch (e) { toast(errMsg(e), 'error'); }
+  });
+  body.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', async () => {
+    const li = b.closest('[data-u]'); const m = room.members.find((x) => x.id === li.dataset.u);
+    if (!(await confirmBox(`${m.nick} 님을 작업실에서 내보낼까요? 이 사람의 투두는 지워지고, 쓴 글은 남아요. 다시 들어오지 못하게 하려면 참여 코드도 바꿔 주세요.`, '내보내기', true))) return;
+    try { await rpc('room_kick', { p_room: room.id, p_user: m.id }); toast('내보냈어요', 'ok'); redraw(); } catch (e) { toast(errMsg(e), 'error'); }
+  }));
+  $('#rm-nick').onclick = async () => {
+    const v = await modal({
+      title: '이 작업실에서 쓸 닉네임',
+      body: `<div class="form"><input class="input" id="nk" maxlength="20" value="${esc(room.nick)}"></div>`,
+      actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '저장', cls: 'primary', icon: 'check', value: (w) => w.querySelector('#nk').value.trim() || false }],
+    });
+    if (!v) return;
+    try { await rpc('room_set_nick', { p_room: room.id, p_nick: v }); toast('닉네임을 바꿨어요', 'ok'); redraw(); } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  $('#rm-edit')?.addEventListener('click', async () => {
+    const v = await roomDialog(room);
+    if (!v) return;
+    try { await rpc('room_update', { p_room: room.id, p_name: v.name, p_descr: v.descr, p_color: v.color, p_join_open: v.open }); toast('저장했어요', 'ok'); redraw(); } catch (e) { toast(errMsg(e), 'error'); }
+  });
+  $('#rm-del')?.addEventListener('click', async () => {
+    const v = await modal({
+      title: '작업실 지우기',
+      body: `<p>'${esc(room.name)}' 작업실의 <b>모든 글 · 마감 · 투두 · 채팅</b>이 참여자 모두에게서 지워지고 되돌릴 수 없어요.</p><p class="muted small">확인을 위해 작업실 이름을 적어 주세요.</p><input class="input" id="rdel" autocomplete="off">`,
+      actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '지우기', cls: 'danger', icon: 'trash', value: (w) => (w.querySelector('#rdel').value.trim() === room.name ? true : (toast('작업실 이름이 맞지 않아요', 'error'), false)) }],
+    });
+    if (!v) return;
+    try { await rpc('room_delete', { p_room: room.id }); toast('작업실을 지웠어요', 'ok'); location.hash = '#/rooms'; } catch (e) { toast(errMsg(e), 'error'); }
+  });
+  $('#rm-leave')?.addEventListener('click', async () => {
+    if (!(await confirmBox(`'${room.name}' 작업실에서 나갈까요? 내 투두와 비공개 글은 지워지고, 공개·비밀번호 글은 남아요. 다시 들어오려면 참여 코드가 필요해요.`, '나가기', true))) return;
+    try { await rpc('room_leave', { p_room: room.id }); toast('작업실에서 나왔어요', 'ok'); location.hash = '#/rooms'; refreshRoomBadge(); } catch (e) { toast(errMsg(e), 'error'); }
+  });
+}

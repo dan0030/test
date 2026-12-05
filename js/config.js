@@ -8,7 +8,7 @@ export const CONFIG = {
   ENABLE_GITHUB_LOGIN: false,
   // 개인정보 처리방침에 표시되는 운영자 문의처
   CONTACT: 'https://x.com/only_oh_0',
-  POLICY_DATE: '2026년 12월 1일',
+  POLICY_DATE: '2026년 12월 5일',
   // 유료 TRPG 탭: 코드를 파는 곳 주소 (비워 두면 잠금 화면에서 그 버튼이 숨겨짐)
   TRPG_SHOP: [
     { name: '포스타입', url: '' },
