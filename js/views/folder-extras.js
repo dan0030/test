@@ -74,7 +74,11 @@ export function renderPhotos(body, f, rerender, view = 'all') { photoView(body, 
 const folderTag = (f) => `<span class="ftag" style="--c:${esc(f.data.color || '#ccc')}">${esc(f.data.title || '폴더')}</span>`;
 
 // 사진 목록 화면: single = 한 폴더(폴더 안 사진 탭) / null = 모든 폴더(사진 모음 메뉴)
-function photoView(body, folders, single, view = 'all') {
+// 공동작업실 사진 탭: 사진마다 태그를 붙이고 태그별로 모아 봄
+const TAG_MAX = 10;
+const cleanTag = (t) => String(t || '').replace(/^#+/, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+const tagsOf = (p) => (Array.isArray(p.tags) ? p.tags.filter((t) => typeof t === 'string' && t) : []);
+function photoView(body, folders, single, view = 'all', tagSel = null) {
   const own = []; const fromWish = []; const fromDocs = [];
   folders.forEach((f) => {
     (f.data.photos || []).forEach((p) => own.push({ ...p, own: true, folder: f }));
@@ -82,7 +86,14 @@ function photoView(body, folders, single, view = 'all') {
     if (!f.room) fromDocs.push(...docPhotos(f.id).map((x) => ({ ...x, folder: f })));
   });
   if (view === 'wish' && !fromWish.length) view = 'all';
-  const list = view === 'own' ? own : view === 'docs' ? fromDocs : view === 'wish' ? fromWish : [...own, ...fromWish, ...fromDocs];
+  const tagging = !!single?.room;
+  // 태그 목록 (많이 붙은 순)
+  const tagCount = new Map();
+  if (tagging) own.forEach((p) => tagsOf(p).forEach((t) => tagCount.set(t, (tagCount.get(t) || 0) + 1)));
+  const allTags = [...tagCount].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'));
+  if (tagSel && tagSel !== '\u0000' && !tagCount.has(tagSel)) tagSel = null;
+  const byTag = (arr) => (!tagging || !tagSel ? arr : tagSel === '\u0000' ? arr.filter((p) => p.own && !tagsOf(p).length) : arr.filter((p) => p.own && tagsOf(p).includes(tagSel)));
+  const list = byTag(view === 'own' ? own : view === 'docs' ? fromDocs : view === 'wish' ? fromWish : [...own, ...fromWish, ...fromDocs]);
   const total = own.length + fromWish.length + fromDocs.length;
   const cloud = store.mode === 'cloud';
   if (single) syncTab(body, 'photos', 'images', '사진', total);
@@ -91,11 +102,18 @@ function photoView(body, folders, single, view = 'all') {
       <button class="btn primary" id="ph-up">${icon('upload', 16)} 사진 올리기</button>
       <button class="btn ghost" id="ph-url">${icon('link', 16)} 이미지 주소로 넣기</button>
       <div class="seg ph-seg">${seg('all', '전체', total)}${seg('own', '모은 사진', own.length)}${fromWish.length ? seg('wish', '커미션 작업물', fromWish.length) : ''}${single?.room ? '' : seg('docs', '문서 속 사진', fromDocs.length)}</div>
-    </div>`;
+    </div>
+    ${tagging && own.length ? `<div class="ph-tags fsel" role="group" aria-label="태그로 모아 보기">
+      <span class="muted small">${icon('tag', 14)} 태그</span>
+      <button type="button" class="fsel-c ${tagSel ? '' : 'on'}" data-tag="">전체</button>
+      ${allTags.map(([t, n]) => `<button type="button" class="fsel-c ${tagSel === t ? 'on' : ''}" data-tag="${esc(t)}">#${esc(t)} <span class="muted">${n}</span></button>`).join('')}
+      ${allTags.length ? `<button type="button" class="fsel-c ${tagSel === '\u0000' ? 'on' : ''}" data-tag="\u0000">태그 없음 <span class="muted">${own.filter((p) => !tagsOf(p).length).length}</span></button>` : '<span class="muted small">사진을 눌러 태그를 붙이면 여기서 태그별로 모아 볼 수 있어요.</span>'}
+    </div>` : ''}`;
   const tag = (p) => (single ? '' : folderTag(p.folder));
   const card = (p, i) => `<figure class="ph-item" data-i="${i}">
       <img ${extImg(p.src)} alt="${esc(p.cap || '')}" loading="lazy">
       ${tag(p) ? `<div class="ph-ftag">${tag(p)}</div>` : ''}
+      ${tagging && p.own && tagsOf(p).length ? `<div class="ph-ptags">${tagsOf(p).map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
       ${p.own ? (p.cap ? `<figcaption>${esc(p.cap)}</figcaption>` : '') : p.wish ? `<figcaption class="ph-from">${icon('gift', 12)} ${esc(p.wish.title || host(p.wish.url) || '커미션')}</figcaption>` : `<figcaption class="ph-from">${icon(TYPES[p.doc.type]?.icon || 'file', 12)} ${esc(p.doc.data.title || '제목 없음')}</figcaption>`}
     </figure>`;
   const empty = view === 'docs'
@@ -111,15 +129,21 @@ function photoView(body, folders, single, view = 'all') {
 
   body.querySelector('.ph-seg').addEventListener('click', (e) => {
     const b = e.target.closest('[data-view]');
-    if (b) photoView(body, folders, single, b.dataset.view);
+    if (b) photoView(body, folders, single, b.dataset.view, tagSel);
   });
-  const again = () => photoView(body, folders, single, view === 'docs' ? 'all' : view);
+  body.querySelector('.ph-tags')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tag]');
+    if (b) photoView(body, folders, single, view, b.dataset.tag || null);
+  });
+  const again = () => photoView(body, folders, single, view === 'docs' ? 'all' : view, tagSel);
+  // 태그로 모아 보는 중에 올린 사진에는 그 태그를 붙여 둠
+  const newTags = tagging && tagSel && tagSel !== '\u0000' ? [tagSel] : null;
   const target = async () => single || pickFolder(folders, '사진을 넣을 폴더');
-  body.querySelector('#ph-up').onclick = async () => { const f = await target(); if (f && await uploadPhotos(f)) again(); };
-  body.querySelector('#ph-url').onclick = async () => { const f = await target(); if (f && await addPhotoUrl(f)) again(); };
+  body.querySelector('#ph-up').onclick = async () => { const f = await target(); if (f && await uploadPhotos(f, newTags)) again(); };
+  body.querySelector('#ph-url').onclick = async () => { const f = await target(); if (f && await addPhotoUrl(f, newTags)) again(); };
   body.querySelector('.ph-grid')?.addEventListener('click', (e) => {
     const fig = e.target.closest('.ph-item');
-    if (fig) lightbox(single, list, +fig.dataset.i, again);
+    if (fig) lightbox(single, list, +fig.dataset.i, again, tagging ? allTags.map(([t]) => t) : null);
   });
 }
 
@@ -136,20 +160,20 @@ export async function pickFolder(folders, title) {
 
 // 사진 올리기 / 주소로 넣기 (폴더 f에 저장) → 넣었으면 true
 const addPhotos = (f, items) => fUpdate(f, (dd) => ({ ...dd, photos: [...items, ...(dd.photos || [])] }), { silent: true });
-async function uploadPhotos(f) {
+async function uploadPhotos(f, tags = null) {
   const files = (await pickFiles()).filter((x) => /^image\//.test(x.type));
   if (!files.length) return false;
   const done = [];
   for (let k = 0; k < files.length; k++) {
     toast(files.length > 1 ? `사진을 올리는 중… (${k + 1}/${files.length})` : '사진을 올리는 중…');
-    try { done.push({ id: uuid(), src: await fSaveImage(f, files[k], 'content'), cap: '', at: new Date().toISOString() }); } catch (e) { toast(e.message || '사진을 올리지 못했어요', 'error'); break; }
+    try { done.push({ id: uuid(), src: await fSaveImage(f, files[k], 'content'), cap: '', at: new Date().toISOString(), ...(tags ? { tags: [...tags] } : {}) }); } catch (e) { toast(e.message || '사진을 올리지 못했어요', 'error'); break; }
   }
   if (!done.length) return false;
   addPhotos(f, done.reverse());
   toast(`사진 ${done.length}장을 '${f.data.title || '폴더'}'에 모았어요`, 'ok');
   return true;
 }
-async function addPhotoUrl(f) {
+async function addPhotoUrl(f, tags = null) {
   const v = await modal({
     title: '이미지 주소로 넣기',
     body: `<label class="lbl">이미지 주소</label><input class="input" id="u" placeholder="https://…/image.png" inputmode="url">
@@ -164,13 +188,13 @@ async function addPhotoUrl(f) {
     }],
   });
   if (!v) return false;
-  addPhotos(f, [{ id: uuid(), src: v.u, cap: v.c, at: new Date().toISOString() }]);
+  addPhotos(f, [{ id: uuid(), src: v.u, cap: v.c, at: new Date().toISOString(), ...(tags ? { tags: [...tags] } : {}) }]);
   toast('사진을 모았어요', 'ok');
   return true;
 }
 
 // 크게 보기 (좌우 넘기기, 설명 고치기, 지우기)
-function lightbox(f, list, start, after) {
+function lightbox(f, list, start, after, known = null) {
   let i = start;
   let changed = false;
   modal({
@@ -189,6 +213,12 @@ function lightbox(f, list, start, after) {
             <img ${extImg(p.src)} alt="${esc(p.cap || '')}">
             ${list.length > 1 ? `<button class="icon-btn lb-nav next" data-go="1" aria-label="다음 사진">${icon('chevron-right', 26)}</button>` : ''}
           </div>
+          ${p.own && known ? `<div class="lb-tags">
+              ${icon('tag', 14)}
+              ${tagsOf(p).map((t) => `<span class="lb-tag">#${esc(t)}<button type="button" data-untag="${esc(t)}" aria-label="태그 ${esc(t)} 빼기">${icon('x', 12)}</button></span>`).join('')}
+              ${tagsOf(p).length < TAG_MAX ? `<input class="input" id="lb-tag" maxlength="20" placeholder="태그 추가 후 Enter" list="lb-tag-list" autocomplete="off">
+              <datalist id="lb-tag-list">${known.filter((t) => !tagsOf(p).includes(t)).map((t) => `<option value="${esc(t)}">`).join('')}</datalist>` : `<span class="muted small">태그는 ${TAG_MAX}개까지</span>`}
+            </div>` : ''}
           ${p.own ? `<div class="lb-foot">
               <input class="input" id="lb-cap" maxlength="120" placeholder="사진 설명 (선택)" value="${esc(p.cap || '')}">
               ${isRef(p.src) || /^data:/.test(p.src) ? '' : `<a class="btn ghost sm" href="${esc(p.src)}" target="_blank" rel="noopener noreferrer">${icon('link', 14)} 원본</a>`}
@@ -206,6 +236,24 @@ function lightbox(f, list, start, after) {
             fUpdate(p.folder || f, (dd) => ({ ...dd, photos: (dd.photos || []).map((x) => (x.id === p.id ? { ...x, cap: p.cap } : x)) }), { silent: true });
           });
         }
+        // 태그 붙이기 · 빼기
+        const setTags = (tags) => {
+          p.tags = tags;
+          changed = true;
+          tags.forEach((t) => { if (!known.includes(t)) known.push(t); });
+          fUpdate(p.folder || f, (dd) => ({ ...dd, photos: (dd.photos || []).map((x) => (x.id === p.id ? { ...x, tags } : x)) }), { silent: true });
+          draw();
+          box.querySelector('#lb-tag')?.focus();
+        };
+        box.querySelector('#lb-tag')?.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          const t = cleanTag(e.target.value);
+          if (!t) return;
+          if (tagsOf(p).includes(t)) { e.target.value = ''; return; }
+          setTags([...tagsOf(p), t].slice(0, TAG_MAX));
+        });
+        box.querySelectorAll('[data-untag]').forEach((b) => b.addEventListener('click', () => setTags(tagsOf(p).filter((t) => t !== b.dataset.untag))));
         box.querySelector('#lb-del')?.addEventListener('click', async () => {
           if (!(await confirmBox('이 사진을 폴더에서 지울까요?', '지우기', true))) return;
           fUpdate(p.folder || f, (dd) => ({ ...dd, photos: (dd.photos || []).filter((x) => x.id !== p.id) }), { silent: true });
