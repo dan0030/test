@@ -99,7 +99,8 @@ function readMembers(w, d) {
   return { members: rows.map((m) => m.name), pair: null, pairtle, intros };
 }
 
-export async function newFolderDialog(existing) {
+// opts.raw: 저장하지 않고 입력값만 돌려줌 (공동작업실 폴더), opts.saveIcon: 아이콘 이미지 저장 방법
+export async function newFolderDialog(existing, opts = {}) {
   const d = existing?.data || {};
   const emojis = ['💞', '💘', '🌙', '🌸', '🔥', '🗡️', '🍰', '⭐', '🐺', '🦊', '🌊', '🎀', '☕', '🎭', '👑', '🪐'];
   const res = await modal({
@@ -159,12 +160,13 @@ export async function newFolderDialog(existing) {
       w.querySelector('#ico-text').addEventListener('input', () => { w._iconImg = ''; prev(); });
       w.querySelector('#ico-up').onclick = async () => {
         const f = await pickFile(); if (!f) return;
-        try { w._iconImg = await saveImage(f, 'icon'); prev(); } catch (err) { toast(err.message, 'error'); }
+        try { w._iconImg = await (opts.saveIcon ? opts.saveIcon(f) : saveImage(f, 'icon')); prev(); } catch (err) { toast(err.message, 'error'); }
       };
       w.querySelector('#ico-clear').onclick = () => { w._iconImg = ''; prev(); };
     },
   });
   if (!res) return null;
+  if (opts.raw) return res;
   if (existing) { update(existing.id, res); return existing; }
   return create('folder', { ...res, pairtle: [] });
 }

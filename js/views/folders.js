@@ -1,6 +1,7 @@
 // 페어 폴더 + 페어틀
 import { all, get, update, inFolder } from '../store.js';
 import { imgAttrs, folderIcon, icon, esc, TYPES, emptyState, modal, toast, confirmBox, pickFile, $ } from '../ui.js';
+import { saveImage } from '../images.js';
 import { itemCard, newFolderDialog, pageHead, membersOf, membersHTML, rowVals } from '../common.js';
 import { remove } from '../store.js';
 import { openExport } from '../export.js';
@@ -10,7 +11,7 @@ import { newStory } from './story.js';
 import { newPlot } from './plot.js';
 import { newSsul } from './ssul.js';
 import { quickMemo, memoBoard } from './memo.js';
-import { renderPhotos, renderWishes, photoCount, fUpdate, fSaveImage } from './folder-extras.js';
+import { renderPhotos, renderWishes, photoCount } from './folder-extras.js';
 
 const PAIRTLE_PRESETS = {
   '기본 페어틀': ['상대를 부르는 호칭', '첫인상', '지금의 인상', '상대의 좋은 점', '상대의 싫은(?) 점', '상대에게 숨기고 있는 것', '질투 포인트', '스킨십 반응', '이미지 컬러', '상징하는 꽃·동물', '테마곡', '관계를 한 줄로'],
@@ -104,21 +105,20 @@ async function photoMenu({ title, hasOwn, note }) {
     ],
   });
 }
-async function pickPhoto(f) {
+async function pickPhoto() {
   const file = await pickFile('image/*');
   if (!file) return null;
-  try { toast('사진을 올리는 중…'); return await fSaveImage(f, file, 'profile'); } catch (e) { toast(e.message || '사진을 올리지 못했어요', 'error'); return null; }
+  try { toast('사진을 올리는 중…'); return await saveImage(file, 'profile'); } catch (e) { toast(e.message || '사진을 올리지 못했어요', 'error'); return null; }
 }
 
-// 공동작업실에서도 같은 페어틀을 씀 (f.room이 있으면 작업실 자료로 저장)
-export function renderPairtle(body, f, rerender) {
+function renderPairtle(body, f, rerender) {
   const d = f.data;
   const mem = membersOf(d);
   const cols = mem.length ? mem : ['캐릭터'];
   const n = cols.length;
   const classic = n === 2; // 2인: A | 질문 | B, 그 외: 질문 | 멤버1 | 멤버2 | …
   const rows = (d.pairtle || []).map((r) => ({ label: r.label || '', v: rowVals(r, n) }));
-  const docs = cols.map((c) => (mem.length && !f.room ? charDoc(c) : null));
+  const docs = cols.map((c) => (mem.length ? charDoc(c) : null));
   const tmpl = classic ? 'minmax(0,1fr) minmax(90px,150px) minmax(0,1fr)' : `minmax(96px,150px) repeat(${n}, minmax(${n >= 4 ? 110 : 130}px, 1fr))`;
   const minW = classic ? 0 : 150 + n * (n >= 4 ? 110 : 130);
   const camBtn = (attr, label) => `<button type="button" class="pt-cam" ${attr} title="${label}" aria-label="${label}">${icon('camera', 14)}</button>`;
@@ -135,7 +135,7 @@ export function renderPairtle(body, f, rerender) {
     ? `${face(docs[0], cols[0], 0)}${center}${face(docs[1], cols[1], 1)}`
     : `${center}${cols.map((c, j) => face(docs[j], c, j)).join('')}`;
   body.innerHTML = `
-    <p class="hint">${icon('info', 14)} 페어틀: ${n === 1 ? '캐릭터 한 명에게' : `${n}명의 캐릭터에게`} 같은 질문을 던져 나란히 답하게 해보는 표예요. 칸을 눌러 바로 적고, 이미지로 저장해 공유할 수 있어요.${mem.length ? '' : f.room ? ' 아래 <b>멤버 정하기</b>에서 캐릭터를 추가해보세요.' : ' 폴더 수정에서 멤버를 추가해보세요.'}${f.room ? ' 참여자 모두가 함께 고칠 수 있어요.' : ''}</p>
+    <p class="hint">${icon('info', 14)} 페어틀: ${n === 1 ? '캐릭터 한 명에게' : `${n}명의 캐릭터에게`} 같은 질문을 던져 나란히 답하게 해보는 표예요. 칸을 눌러 바로 적고, 이미지로 저장해 공유할 수 있어요.${mem.length ? '' : ' 폴더 수정에서 멤버를 추가해보세요.'}</p>
     <div class="pt-scroll"><div class="pairtle ${classic ? 'classic' : 'multi'}" style="--c:${d.color || '#ccc'};min-width:${minW}px">
       <div class="pt-head" style="grid-template-columns:${tmpl}">${head}</div>
       <div class="pt-rows">${rows.map((r, i) => `<div class="pt-row" data-i="${i}" style="grid-template-columns:${tmpl}">
@@ -143,7 +143,6 @@ export function renderPairtle(body, f, rerender) {
         <button class="icon-btn sm pt-rm" data-rm="${i}" title="질문 삭제" aria-label="질문 삭제">${icon('x', 13)}</button></div>`).join('')}</div>
     </div></div>
     <div class="toolbar-row">
-      ${f.room ? `<button class="btn ghost" id="pt-mem">${icon('users', 16)} 멤버 정하기</button>` : ''}
       <button class="btn ghost" id="pt-add">${icon('plus', 16)} 질문 추가</button>
       <button class="btn ghost" id="pt-preset">${icon('layout-template', 16)} 템플릿 불러오기</button>
       <button class="btn primary" id="pt-exp">${icon('image-down', 16)} 이미지·HTML로 내보내기</button>
@@ -156,8 +155,8 @@ export function renderPairtle(body, f, rerender) {
     if (!fb && !pb) return;
     if (pb) {
       const act = await photoMenu({ title: '페어 대표 이미지', hasOwn: !!d.pairImage, note: '페어틀 가운데에 들어가는 이미지예요. 이 폴더에만 저장되고, 폴더 아이콘은 바뀌지 않아요. 올리지 않으면 폴더 아이콘을 보여줘요.' });
-      if (act === 'clear') fUpdate(f, { pairImage: '' });
-      if (act === 'upload') { const ref = await pickPhoto(f); if (ref) fUpdate(f, { pairImage: ref }); }
+      if (act === 'clear') update(f.id, { pairImage: '' });
+      if (act === 'upload') { const ref = await pickPhoto(); if (ref) update(f.id, { pairImage: ref }); }
       if (act) rerender();
       return;
     }
@@ -167,15 +166,15 @@ export function renderPairtle(body, f, rerender) {
       title: `${name} 사진`, hasOwn: !!own,
       note: `이 폴더의 페어틀에만 쓰이는 사진이에요. 캐릭터 문서의 사진은 바뀌지 않아요.${doc ? ` 올리지 않으면 '${esc(doc.data.title)}' 캐릭터 문서의 사진을 보여줘요.` : ''}`,
     });
-    if (act === 'clear') fUpdate(f, (dd) => { const faces = { ...(dd.faces || {}) }; delete faces[name]; return { ...dd, faces }; });
-    if (act === 'upload') { const ref = await pickPhoto(f); if (ref) fUpdate(f, (dd) => ({ ...dd, faces: { ...(dd.faces || {}), [name]: ref } })); }
+    if (act === 'clear') update(f.id, (dd) => { const faces = { ...(dd.faces || {}) }; delete faces[name]; return { ...dd, faces }; });
+    if (act === 'upload') { const ref = await pickPhoto(); if (ref) update(f.id, (dd) => ({ ...dd, faces: { ...(dd.faces || {}), [name]: ref } })); }
     if (act) rerender();
   });
   // 캐릭터별 소개·캐치프레이즈: 이 폴더에만 저장 (멤버 이름 기준)
   body.querySelector('.pt-head').addEventListener('input', (e) => {
     const c = e.target.closest('[data-intro]'); if (!c) return;
     const name = cols[+c.dataset.intro]; const v = c.innerText.trim().slice(0, 200);
-    fUpdate(f, (dd) => { const intros = { ...(dd.intros || {}) }; if (v) intros[name] = v; else delete intros[name]; return { ...dd, intros }; }, { silent: true });
+    update(f.id, (dd) => { const intros = { ...(dd.intros || {}) }; if (v) intros[name] = v; else delete intros[name]; return { ...dd, intros }; }, { silent: true });
   });
   body.querySelector('.pt-head').addEventListener('keydown', (e) => {
     if (e.target.closest('[data-intro]') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.blur(); }
@@ -184,14 +183,13 @@ export function renderPairtle(body, f, rerender) {
     const c = e.target.closest('.pt-cell,.pt-label'); const row = e.target.closest('.pt-row'); if (!c || !row) return;
     const r = rows[+row.dataset.i];
     if (c.dataset.k === 'label') r.label = c.innerText.trim(); else r.v[+c.dataset.j] = c.innerText.trim();
-    fUpdate(f, { pairtle: store() }, { silent: true });
+    update(f.id, { pairtle: store() }, { silent: true });
   });
   body.querySelector('.pt-rows').addEventListener('click', (e) => {
     const rm = e.target.closest('[data-rm]');
-    if (rm) { rows.splice(+rm.dataset.rm, 1); fUpdate(f, { pairtle: store() }, { silent: true }); rerender(); }
+    if (rm) { rows.splice(+rm.dataset.rm, 1); update(f.id, { pairtle: store() }, { silent: true }); rerender(); }
   });
-  body.querySelector('#pt-mem')?.addEventListener('click', async () => { if (await f.room.editMembers()) rerender(); });
-  body.querySelector('#pt-add').onclick = () => { rows.push({ label: '', v: Array(n).fill('') }); fUpdate(f, { pairtle: store() }, { silent: true }); rerender(); };
+  body.querySelector('#pt-add').onclick = () => { rows.push({ label: '', v: Array(n).fill('') }); update(f.id, { pairtle: store() }, { silent: true }); rerender(); };
   body.querySelector('#pt-preset').onclick = async () => {
     const name = await modal({
       title: '페어틀 템플릿',
@@ -201,7 +199,7 @@ export function renderPairtle(body, f, rerender) {
     });
     if (!name) return;
     PAIRTLE_PRESETS[name].forEach((lb) => rows.push({ label: n === 1 ? lb.replace(/^상대/, '그 사람') : lb, v: Array(n).fill('') }));
-    fUpdate(f, { pairtle: store() }, { silent: true });
+    update(f.id, { pairtle: store() }, { silent: true });
     toast('템플릿을 추가했어요', 'ok');
     rerender();
   };

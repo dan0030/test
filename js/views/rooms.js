@@ -8,7 +8,7 @@ import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce, TYP
 import { pageHead } from '../common.js';
 import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
 import { removeRoomFolder } from '../images.js';
-import { renderRoomFolderTab, importDialog } from './room-folder.js';
+import { renderRoomFolders, renderRoomFolderPage } from './room-folder.js';
 
 const sb = () => store.sb;
 const cloud = () => store.mode === 'cloud' && !!sb();
@@ -38,6 +38,7 @@ const ERR = {
   room_chat_slow: '채팅을 너무 빨리 보내고 있어요. 잠깐 쉬었다가 보내 주세요.',
   room_chat_empty: '보낼 내용을 적어 주세요.',
   room_folder_too_big: '작업실 자료가 너무 커요.',
+  room_folder_not_found: '폴더를 찾을 수 없어요.',
   room_chat_no_peer: '이 참여자에게는 메시지를 보낼 수 없어요.',
 };
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
@@ -140,16 +141,16 @@ function roomDialog(r = null) {
 }
 
 // ---------------- 작업실 화면 ----------------
-const TABS = [['posts', 'file-text', '글'], ['pair', 'heart-handshake', '페어틀'], ['photos', 'images', '사진'], ['wish', 'gift', '커미션'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
+const TABS = [['folders', 'folder-heart', '페어 폴더'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
 
 export function renderRoom(root, parts, q) {
   if (!cloud()) { needCloud(root); return null; }
   const id = parts[1];
-  if (parts[2] === 'new') { newPost(root, id); return null; }
+  if (parts[2] === 'f' && parts[3]) return renderRoomFolderPage(root, id, parts[3], q);
   if (parts[2] === 'p' && parts[4] === 'edit') return renderPostEdit(root, id, parts[3]);
   if (parts[2] === 'p') { renderPostView(root, id, parts[3]); return null; }
-  const tab = TABS.some(([k]) => k === q.get('tab')) ? q.get('tab') : 'posts';
-  const ctx = { alive: true, timers: [], flushers: [] };
+  const tab = TABS.some(([k]) => k === q.get('tab')) ? q.get('tab') : 'folders';
+  const ctx = { alive: true, timers: [] };
   root.innerHTML = '<p class="muted">불러오는 중…</p>';
   (async () => {
     let room;
@@ -166,58 +167,18 @@ export function renderRoom(root, parts, q) {
       <div id="room-body"></div>`;
     const body = root.querySelector('#room-body');
     const redraw = () => renderRoom(root, parts, q);
-    if (tab === 'posts') tabPosts(body, room, ctx, redraw);
-    if (tab === 'pair' || tab === 'photos' || tab === 'wish') renderRoomFolderTab(body, room, tab, ctx);
+    if (tab === 'folders') renderRoomFolders(body, room, ctx);
     if (tab === 'deadline') tabDeadline(body, room, ctx);
     if (tab === 'todo') tabTodo(body, room, ctx, q);
     if (tab === 'chat') tabChat(body, room, ctx, q);
     if (tab === 'members') tabMembers(body, room, redraw);
   })();
-  return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); ctx.flushers.forEach((fn) => fn()); } };
+  return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); } };
 }
 
-// ----- 글 목록 -----
-async function tabPosts(body, room, ctx, redraw) {
-  body.innerHTML = '<p class="muted">불러오는 중…</p>';
-  let posts;
-  try { posts = await rpc('room_posts', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '글을 불러오지 못했어요', errMsg(e)); return; }
-  if (!ctx.alive) return;
-  const add = `<a class="btn primary" href="#/room/${esc(room.id)}/new">${icon('plus', 18)} 새 글</a>`;
-  const imp = `<button type="button" class="btn ghost" data-import>${icon('download', 18)} 내 글 불러오기</button>`;
-  const bindImport = () => body.querySelectorAll('[data-import]').forEach((b) => (b.onclick = async () => { if (await importDialog(room)) redraw(); }));
-  if (!posts.length) {
-    body.innerHTML = emptyState('file-text', '아직 글이 없어요', '새 글을 쓰거나, 개인 작업실의 캐릭터·연성·썰 등을 복사해 불러와 보세요.', `${add} ${imp}`);
-    bindImport();
-    return;
-  }
-  const filt = ['all', 'mine', 'shared'];
-  let f = 'all';
-  let kf = 'all';
-  const kinds = KINDS.filter((k) => posts.some((p) => (p.kind || 'post') === k));
-  const draw = () => {
-    const list = posts.filter((p) => (f === 'mine' ? p.mine : f === 'shared' ? p.can_edit && !p.mine : true) && (kf === 'all' || (p.kind || 'post') === kf));
-    body.innerHTML = `<div class="toolbar-row">${add}${imp}<span class="grow"></span>
-        <div class="seg">${filt.map((k) => `<button type="button" class="seg-a ${f === k ? 'on' : ''}" data-f="${k}">${{ all: '전체', mine: '내 글', shared: '함께 편집' }[k]}</button>`).join('')}</div></div>
-      ${kinds.length > 1 ? `<div class="fsel rp-kinds"><a href="#" class="fsel-c ${kf === 'all' ? 'on' : ''}" data-k="all">${icon('layers', 14)} 모든 종류 ${posts.length}</a>${kinds.map((k) => `<a href="#" class="fsel-c ${kf === k ? 'on' : ''}" data-k="${k}">${icon(kindInfo(k).icon, 14)} ${esc(kindInfo(k).label)} ${posts.filter((p) => (p.kind || 'post') === k).length}</a>`).join('')}</div>` : ''}
-      <div class="room-posts card">${list.map((p) => `
-        <a class="rp-row" href="#/room/${esc(room.id)}/p/${esc(p.id)}">
-          <span class="rp-t">${p.visibility === 'password' && !p.mine ? icon('lock', 14) : ''}${esc(p.title || '제목 없는 글')}</span>
-          <span class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${p.chars.toLocaleString()}자 · ${timeAgo(p.updated_at)}${p.updated_by !== p.author ? ` ${esc(p.updated_by)} 수정` : ''}</span></span>
-        </a>`).join('') || '<p class="muted pad">해당하는 글이 없어요.</p>'}</div>`;
-    body.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { f = b.dataset.f; draw(); }));
-    body.querySelectorAll('[data-k]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); kf = b.dataset.k; draw(); }));
-    bindImport();
-  };
-  draw();
-}
-
-async function newPost(root, roomId) {
-  root.innerHTML = '<p class="muted">새 글을 만드는 중…</p>';
-  try {
-    const r = await rpc('room_post_save', { p_room: roomId, p_post: null, p_title: '', p_html: '', p_chars: 0 });
-    location.replace(`#/room/${roomId}/p/${r.id}/edit`);
-  } catch (e) { root.innerHTML = emptyState('cloud-off', '글을 만들지 못했어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); }
-}
+// ----- 폴더 안 글 (보기·편집) -----
+// 글 목록은 폴더 화면(room-folder.js)에서. 글은 모두 작업실 페어 폴더 안에 있음
+const backHref = (roomId, p) => (p?.folder_id ? `#/room/${roomId}/f/${p.folder_id}?tab=${p.kind}` : `#/room/${roomId}`);
 
 // 비밀번호 글: 비밀번호를 물어보고 다시 불러옴
 async function getPost(postId, ask = true) {
@@ -242,10 +203,10 @@ async function renderPostView(root, roomId, postId) {
   root.innerHTML = '<p class="muted">불러오는 중…</p>';
   let p;
   try { p = await getPost(postId); } catch (e) { root.innerHTML = emptyState('file-x', '글을 열 수 없어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); return; }
-  if (p.locked) { root.innerHTML = emptyState('lock', '비밀번호가 걸린 글이에요', '비밀번호를 아는 참여자만 볼 수 있어요.', `<button class="btn primary" id="pv-retry">${icon('lock-open', 16)} 비밀번호 넣기</button> <a class="btn ghost" href="#/room/${esc(roomId)}">작업실로</a>`); root.querySelector('#pv-retry').onclick = () => renderPostView(root, roomId, postId); return; }
+  if (p.locked) { root.innerHTML = emptyState('lock', '비밀번호가 걸린 글이에요', '비밀번호를 아는 참여자만 볼 수 있어요.', `<button class="btn primary" id="pv-retry">${icon('lock-open', 16)} 비밀번호 넣기</button> <a class="btn ghost" href="${esc(backHref(roomId, p))}">폴더로</a>`); root.querySelector('#pv-retry').onclick = () => renderPostView(root, roomId, postId); return; }
   root.innerHTML = `
     <div class="edit-head">
-      <a class="btn ghost sm" href="#/room/${esc(roomId)}">${icon('arrow-left', 16)}<span>작업실</span></a>
+      <a class="btn ghost sm" href="${esc(backHref(roomId, p))}">${icon('arrow-left', 16)}<span>${p.folder_id ? '폴더' : '작업실'}</span></a>
       <span class="grow"></span>
       ${p.mine ? `<button class="btn ghost sm danger" id="pv-del">${icon('trash', 15)}<span class="hide-m">삭제</span></button>` : ''}
       ${p.can_edit ? `<a class="btn primary sm" href="#/room/${esc(roomId)}/p/${esc(p.id)}/edit">${icon('pencil', 16)}<span>편집</span></a>` : ''}
@@ -260,7 +221,7 @@ async function renderPostView(root, roomId, postId) {
 
 async function deletePost(roomId, p) {
   if (!(await confirmBox(`'${p.title || '제목 없는 글'}' 글을 지울까요? 참여자 모두에게서 사라지고 되돌릴 수 없어요.`, '삭제', true))) return;
-  try { await rpc('room_post_delete', { p_post: p.id }); toast('지웠어요', 'ok'); location.hash = `#/room/${roomId}`; } catch (e) { toast(errMsg(e), 'error'); }
+  try { await rpc('room_post_delete', { p_post: p.id }); toast('지웠어요', 'ok'); location.hash = backHref(roomId, p); } catch (e) { toast(errMsg(e), 'error'); }
 }
 
 // ----- 글 편집 (자동 저장 + 동시 편집 충돌 확인) -----
@@ -309,7 +270,7 @@ function renderPostEdit(view, roomId, postId) {
     root.innerHTML = `
       <div class="edit-head">
         <a class="btn ghost sm" href="#/room/${esc(roomId)}/p/${esc(p.id)}">${icon('eye', 16)}<span>보기</span></a>
-        <span class="type-tag">${icon('users', 14)} 공동작업실 글</span>
+        <span class="type-tag">${icon(kindInfo(p.kind).icon, 14)} 공동작업실 ${esc(kindInfo(p.kind).label)}</span>
         <span class="grow"></span>
         <span class="muted small" id="rp-state">${p.edit_mode === 'members' ? '함께 편집 · 자동 저장' : '자동 저장'}</span>
         ${p.mine ? `<button class="btn ghost sm" id="rp-set">${icon('settings-2', 15)}<span class="hide-m">종류·공개·편집 설정</span></button><button class="btn ghost sm danger" id="rp-del">${icon('trash', 15)}</button>` : ''}
@@ -335,8 +296,8 @@ async function postSettings(p) {
   const v = await modal({
     title: '글 종류 · 공개 범위 · 편집 권한',
     body: `<div class="form">
-      <label class="lbl" for="ps-kind">글 종류</label>
-      <select class="input" id="ps-kind">${KINDS.map((k) => `<option value="${k}" ${(p.kind || 'post') === k ? 'selected' : ''}>${esc(kindInfo(k).label)}</option>`).join('')}</select>
+      <label class="lbl" for="ps-kind">글 종류 (폴더 안 탭)</label>
+      <select class="input" id="ps-kind">${KINDS.filter((k) => k !== 'post' || p.kind === 'post').map((k) => `<option value="${k}" ${(p.kind || 'post') === k ? 'selected' : ''}>${esc(kindInfo(k).label)}</option>`).join('')}</select>
       <span class="lbl">누가 볼 수 있나요?</span>
       ${Object.entries(VIS).map(([k, [ic, n, d]]) => `<label class="radio-card"><input type="radio" name="ps-vis" value="${k}" ${p.visibility === k ? 'checked' : ''}><span>${icon(ic, 16)} <b>${n}</b><small>${d}</small></span></label>`).join('')}
       <div id="ps-pw-row" ${p.visibility === 'password' ? '' : 'hidden'}><label class="lbl" for="ps-pw">비밀번호 ${p.has_pw ? '(바꿀 때만 적기)' : ''}</label><input class="input" id="ps-pw" type="password" maxlength="64" autocomplete="new-password" placeholder="4자 이상"></div>
