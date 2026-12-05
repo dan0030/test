@@ -691,7 +691,7 @@ export function renderEdit(root, id) {
     const copy = el.cloneNode(true);
     copy.querySelectorAll('[data-nw=fn]').forEach((fn) => { fn.innerHTML = '[*]'; fn.removeAttribute('class'); fn.removeAttribute('style'); fn.removeAttribute('contenteditable'); });
     copy.querySelectorAll('.nw-cell-selected').forEach((c) => { c.classList.remove('nw-cell-selected'); if (!c.className) c.removeAttribute('class'); });
-    copy.querySelectorAll('img[data-src^="oimg:"]').forEach((im) => im.setAttribute('src', PH));
+    copy.querySelectorAll('img[data-src^="oimg:"], img[data-src^="rimg:"]').forEach((im) => im.setAttribute('src', PH));
     return copy.innerHTML;
   };
 
