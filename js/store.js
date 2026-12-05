@@ -28,6 +28,8 @@ export const store = {
   timer: null,
   // 공동작업실 문서: 개인 기록처럼 같은 에디터로 열지만 개인 저장소가 아닌 작업실 서버에 저장 (it.room 이 있는 항목)
   roomHook: null, // { save(it), remove(it) } — views/room-docs.js 가 채움
+  linkHook: null, // 개인 문서를 고쳤을 때 연동된 작업실 문서로 — views/room-link.js
+  roomSaved: null, // 작업실 문서를 저장했을 때 연동된 개인 문서로 — views/room-link.js
   imgRoom: null, // 지금 작업실 문서를 보고 있으면 그 작업실 ID → 사진을 작업실 사진 공간에 올림
 };
 
@@ -214,6 +216,7 @@ function markDirty(id) {
   const it = store.items.get(id);
   if (it?.room) { store.roomHook?.save(it); return; }
   store.dirty.add(id); schedule();
+  if (it && it.data.roomLinks?.length) store.linkHook?.(it); // 공동작업실 문서와 자동 연동
 }
 
 function schedule() {

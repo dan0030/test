@@ -12,14 +12,14 @@ const sb = () => store.sb;
 const cid = () => crypto.randomUUID().slice(0, 8);
 const MAP_KEY = (id) => `onote-rdoc-${id}`;
 // 개인 기록에만 의미 있는 칸 (작업실에 저장하지 않음)
-const PRIVATE_KEYS = ['folders', 'bookmarked', 'tplDraft'];
+const PRIVATE_KEYS = ['folders', 'bookmarked', 'tplDraft', 'roomLinks'];
 export const cleanDocData = (d) => { const o = { ...(d || {}) }; PRIVATE_KEYS.forEach((k) => delete o[k]); return o; };
 
 function defaults(kind, title) {
   if (kind === 'story') return { title, summary: '', status: '구상 중', chapters: [{ id: cid(), title: '1화', html: '' }], goal: 0, tags: [], comments: [] };
   return { title, relations: [], category: '', tags: [], comments: [] };
 }
-function charsOf(it) {
+export function charsOf(it) {
   if (it.type === 'story') return (it.data.chapters || []).reduce((n, c) => n + htmlToText(c.html || '').replace(/\s/g, '').length, 0);
   try { return (wikiText(it) || '').replace(/\s/g, '').length; } catch { return 0; }
 }
@@ -77,6 +77,7 @@ async function saveNow(it, { force = false } = {}) {
     });
     if (res?.error) throw new Error('room_no_edit');
     r.version = res.version; r.conflict = false;
+    store.roomSaved?.(it); // 내 개인 문서와 자동 연동 중이면 그쪽도
   } catch (e) {
     const m = e?.message || '';
     if (m.includes('room_conflict')) { r.conflict = true; onConflict(it); } else if (m.includes('room_folder_locked')) toast('폴더를 만든 사람만 고칠 수 있게 잠긴 폴더예요. 고친 내용은 저장되지 않아요.', 'error');

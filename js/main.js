@@ -25,6 +25,7 @@ import * as Admin from './views/admin.js';
 import * as Trpg from './views/trpg.js';
 import * as Rooms from './views/rooms.js';
 import * as RoomDocs from './views/room-docs.js';
+import * as RoomLink from './views/room-link.js';
 
 const app = document.getElementById('app');
 let sb = null;
@@ -670,9 +671,17 @@ function route() {
   if (rit?.room && !rit.room.canEdit && (parts[0] === 's' || parts[2] === 'edit')) { location.replace(RoomDocs.docRoute(rit.type, rit.id, rit.type === 'story' ? 'read' : 'view')); return; }
   let r;
   try {
-    if (rit?.room && parts[0] !== 'read') {
-      view.innerHTML = `${RoomDocs.roomDocBar(rit)}<div class="rdoc-body"></div>`;
+    const pit = docPath && !rit?.room && parts[0] !== 'read' ? get(parts[1]) : null;
+    if (pit && RoomLink.linksOf(pit).length) {
+      // 공동작업실 문서와 연결된 내 문서: 위에 연동 줄
+      view.innerHTML = `${RoomLink.personalBar(pit)}<div class="rdoc-body"></div>`;
       const inner = view.querySelector('.rdoc-body');
+      r = parts[0] === 'w' ? (parts[2] === 'edit' ? Wiki.renderEdit(inner, parts[1]) : Wiki.renderView(inner, parts[1])) : Story.renderEdit(inner, parts[1], q);
+      RoomLink.bindPersonalBar(view, pit, () => route());
+    } else if (rit?.room && parts[0] !== 'read') {
+      view.innerHTML = `${RoomDocs.roomDocBar(rit)}${RoomLink.roomLinkBar(rit)}<div class="rdoc-body"></div>`;
+      const inner = view.querySelector('.rdoc-body');
+      RoomLink.bindRoomLinkBar(view, rit, () => route());
       r = parts[0] === 'w' ? (parts[2] === 'edit' ? Wiki.renderEdit(inner, parts[1]) : Wiki.renderView(inner, parts[1])) : Story.renderEdit(inner, parts[1], q);
       view.querySelector('[data-rdoc-set]')?.addEventListener('click', async () => {
         if (await Rooms.postSettings(rit.room.post)) { store.items.delete(rit.id); location.replace(`#/room/${rit.room.id}/d/${rit.id}/${parts[0] === 's' || parts[2] === 'edit' ? 'edit' : 'view'}`); }

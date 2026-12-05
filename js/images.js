@@ -346,6 +346,14 @@ export async function copyToRoom(roomId, ref) {
   if (!blob) throw new Error('사진을 불러오지 못했어요.');
   return saveRoomImage(roomId, blob);
 }
+// 작업실 사진(rimg)을 내 사진(oimg)으로 복사 (작업실 문서를 내 문서로 가져올 때)
+export async function copyToMine(ref) {
+  if (!isRef(ref) || ref.startsWith('oimg:')) return ref;
+  const blob = await refBlob(ref);
+  if (!blob) throw new Error('사진을 불러오지 못했어요.');
+  if (!cloud()) return toDataURL(blob);
+  return upload(blob, !!store.vault?.key);
+}
 export async function removeRoomImages(refs) {
   const paths = [...new Set(refs)].filter((r) => /^rimg:/.test(r)).map((r) => r.slice(5));
   if (!paths.length || !cloud()) return;
