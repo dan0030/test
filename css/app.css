@@ -1562,3 +1562,11 @@ button.seg-a { border: 0; background: none; cursor: pointer; font: inherit; }
 .pl-add .input { min-width: 0; padding-top: 6px; padding-bottom: 6px; }
 .pl-clear { justify-self: start; }
 @media (max-width: 640px) { .dl-pbtn { padding-inline: 8px; } }
+
+/* 개인 문서 ↔ 작업실 문서 연동 줄 */
+.link-bar { flex-wrap: wrap; row-gap: 6px; }
+.room-doc-bar + .link-bar { margin-top: -6px; }
+.link-bar.off { color: var(--sub); border-style: dashed; }
+.link-bar .btn.on { color: var(--accent); border-color: var(--accent); }
+.link-bar .chip.warn { color: #a86a10; }
+.link-bar > span.chip, .link-bar > span.muted { flex: none; }

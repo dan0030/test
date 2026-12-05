@@ -11,6 +11,7 @@ import { newFolderDialog, membersOf, membersHTML } from '../common.js';
 import { renderPhotos } from './folder-extras.js';
 
 import { EDITOR_KINDS, cleanDocData } from './room-docs.js';
+import { linkImported } from './room-link.js';
 import { rpc } from './room-rpc.js';
 
 const sb = () => store.sb;
@@ -306,15 +307,19 @@ async function copyRefs(roomId, value, memo = new Map()) {
 }
 
 // 글들을 폴더에 복사 → 만든 글 수. 글 속 사진은 문서와 함께만 복사되고, 작업실 사진 탭에는 넣지 않음
-async function importItems(roomId, folderId, items, { vis }, memo) {
+async function importItems(roomId, folderId, items, { vis, link }, memo) {
   let made = 0;
+  let roomName = '';
+  if (link) { try { roomName = (await rpc('room_get', { p_room: roomId }))?.name || ''; } catch { /* 이름 없이 */ } }
   for (const it of items) {
     try {
       if (EDITOR_KINDS.includes(it.type)) {
         // 캐릭터·세계관·연성: 문서 데이터를 그대로 복사 (같은 에디터로 열림). 개인 메모·관계 연결은 빼고, 사진은 작업실 공간으로
         const data = await copyRefs(roomId, { ...cleanDocData(it.data), comments: [], relations: [] }, memo);
         const p = itemToRoomPost(it);
-        await rpc('room_post_import', { p_folder: folderId, p_kind: it.type, p_title: p.title, p_html: '', p_chars: textLen(p.html), p_visibility: vis, p_data: data });
+        const res = await rpc('room_post_import', { p_folder: folderId, p_kind: it.type, p_title: p.title, p_html: '', p_chars: textLen(p.html), p_visibility: vis, p_data: data });
+        // 원본과 연동: 내 문서에 연결 정보를 남김 (나만 알고, 작업실에는 안 보임)
+        if (link && res?.id) await linkImported(it, roomId, roomName, res.id, data, memo);
       } else {
         const p = itemToRoomPost(it);
         await rpc('room_post_import', { p_folder: folderId, p_kind: p.kind, p_title: p.title, p_html: p.html, p_chars: textLen(p.html), p_visibility: vis, p_data: null });
@@ -352,13 +357,14 @@ export async function importDialog(roomId, f, kind) {
         <div class="seg" id="ri-type"><button type="button" data-t="all" class="${typeF === 'all' ? 'on' : ''}">전체</button>${IMPORT_TYPES.filter((t) => items.some((i) => i.type === t)).map((t) => `<button type="button" data-t="${t}" class="${typeF === t ? 'on' : ''}">${esc(TYPES[t].label)}</button>`).join('')}</div></div>
       <div class="ri-list" id="ri-list"></div>
       ${visOptions}
+      <label class="check"><input type="checkbox" id="ri-link"><span>캐릭터·세계관·연성은 <b>원본 문서와 연동</b>하기 (나중에 서로 보내고 가져오거나 자동 연동을 켤 수 있어요)</span></label>
       <p class="muted small">캐릭터·세계관·연성은 원래 에디터 모양 그대로 복사돼요(사진 포함). 플롯·썰·메모는 글 내용만 옮겨져요. 글은 원래 종류 탭으로 들어가요.</p>
     </div>`,
     actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
       label: '불러오기', cls: 'primary', icon: 'download',
       value: (w) => {
         if (!picked.size) { toast('불러올 글을 골라 주세요', 'error'); return false; }
-        return { vis: w.querySelector('[name="ri-vis"]:checked').value };
+        return { vis: w.querySelector('[name="ri-vis"]:checked').value, link: w.querySelector('#ri-link').checked };
       },
     }],
     onOpen: (w) => {
@@ -403,11 +409,12 @@ export async function importFolderDialog(roomId) {
         <span class="fpick-ic">${folderIcon(fo.data)}</span><b>${esc(fo.data.title || '폴더')}</b><span class="muted small">글 ${count(fo)}</span></label>`).join('')}</div>
       ${visOptions}
       <label class="check"><input type="checkbox" id="rf-docs" checked><span>폴더 안의 글도 함께 복사하기</span></label>
+      <label class="check"><input type="checkbox" id="ri-link"><span>캐릭터·세계관·연성은 <b>원본 문서와 연동</b>하기 (나중에 서로 보내고 가져오거나 자동 연동을 켤 수 있어요)</span></label>
       <p class="muted small">캐릭터·세계관·연성은 원래 모양 그대로 복사되고, 플롯·썰·메모는 글 내용이 옮겨져요. 페어틀·커미션·개인 댓글은 복사되지 않아요. 사진은 작업실 사진 공간(50MB)을 써요.</p>
     </div>`,
     actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
       label: '불러오기', cls: 'primary', icon: 'download',
-      value: (w) => ({ id: w.querySelector('[name="rf-pick"]:checked')?.value, vis: w.querySelector('[name="ri-vis"]:checked').value, docs: w.querySelector('#rf-docs').checked }),
+      value: (w) => ({ id: w.querySelector('[name="rf-pick"]:checked')?.value, vis: w.querySelector('[name="ri-vis"]:checked').value, docs: w.querySelector('#rf-docs').checked, link: w.querySelector('#ri-link').checked }),
     }],
   });
   const src = v && folders.find((fo) => fo.id === v.id);
