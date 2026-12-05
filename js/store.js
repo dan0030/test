@@ -26,6 +26,9 @@ export const store = {
   dirty: new Set(),
   deleted: new Set(),
   timer: null,
+  // 공동작업실 문서: 개인 기록처럼 같은 에디터로 열지만 개인 저장소가 아닌 작업실 서버에 저장 (it.room 이 있는 항목)
+  roomHook: null, // { save(it), remove(it) } — views/room-docs.js 가 채움
+  imgRoom: null, // 지금 작업실 문서를 보고 있으면 그 작업실 ID → 사진을 작업실 사진 공간에 올림
 };
 
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -163,7 +166,7 @@ export async function unlock(passphrase, remember) {
 // ---------------- 조회 ----------------
 export function all(type) {
   // settings(화면 설정)·stat(글자 수 통계)은 기록 목록에 나오지 않는 내부 항목
-  const arr = [...store.items.values()].filter((i) => (type ? i.type === type : i.type !== 'settings' && i.type !== 'stat'));
+  const arr = [...store.items.values()].filter((i) => !i.room && (type ? i.type === type : i.type !== 'settings' && i.type !== 'stat'));
   return arr.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
 }
 export function get(id) { return store.items.get(id); }
@@ -194,6 +197,7 @@ export function update(id, patch, { silent = false } = {}) {
 
 export function remove(id) {
   const it = store.items.get(id);
+  if (it?.room) { store.items.delete(id); store.roomHook?.remove(it); emit(); return; }
   if (it) store.types.set(id, it.type);
   store.items.delete(id);
   store.dirty.delete(id);
@@ -206,7 +210,11 @@ export function remove(id) {
   emit();
 }
 
-function markDirty(id) { store.dirty.add(id); schedule(); }
+function markDirty(id) {
+  const it = store.items.get(id);
+  if (it?.room) { store.roomHook?.save(it); return; }
+  store.dirty.add(id); schedule();
+}
 
 function schedule() {
   setStatus('saving');
@@ -218,7 +226,7 @@ export async function flush() {
   clearTimeout(store.timer);
   if (store.mode === 'local') {
     try {
-      localStorage.setItem(LOCAL_KEY, JSON.stringify([...store.items.values()]));
+      localStorage.setItem(LOCAL_KEY, JSON.stringify([...store.items.values()].filter((i) => !i.room)));
       store.dirty.clear(); store.deleted.clear();
       setStatus('saved');
     } catch (e) {
@@ -314,7 +322,7 @@ export async function enableVault(passphrase) {
   const { error } = await store.sb.from('items').insert({ id, type: 'vault', data: vaultData });
   if (error) throw error;
   store.vault = { id, data: vaultData, key };
-  store.items.forEach((_, iid) => store.dirty.add(iid));
+  store.items.forEach((x, iid) => { if (!x.room) store.dirty.add(iid); });
   await flush();
   emit();
 }
@@ -323,7 +331,7 @@ export async function disableVault() {
   if (!store.vault?.key) throw new Error('먼저 금고를 열어주세요.');
   const vid = store.vault.id;
   store.vault = null;
-  store.items.forEach((_, iid) => store.dirty.add(iid));
+  store.items.forEach((x, iid) => { if (!x.room) store.dirty.add(iid); });
   await flush();
   await store.sb.from('items').update({ deleted: true, data: {} }).eq('id', vid);
   store.srv.delete(vid);

@@ -104,6 +104,7 @@ async function upload(blob, enc = !!store.vault?.key) {
 
 /** 파일 → 문서에 넣을 이미지 값 (클라우드: oimg 참조 / 체험 모드: data URL) */
 export async function saveImage(file, kind = 'content') {
+  if (store.imgRoom && cloud()) return saveRoomImage(store.imgRoom, file, kind); // 공동작업실 문서를 쓰는 중
   const blob = await encode(file, kind);
   if (!cloud()) return toDataURL(blob);
   return upload(blob, !!store.vault?.key);
@@ -311,7 +312,7 @@ export async function uploadDomImages(root) {
     try {
       const blob = await fromDataURL(img.getAttribute('src'));
       if (blob.size < 1024) continue;
-      const ref = await upload(await encode(blob, 'content'));
+      const ref = store.imgRoom ? await saveRoomImage(store.imgRoom, blob) : await upload(await encode(blob, 'content'));
       img.setAttribute('data-src', ref);
       img.src = mem.get(ref);
       n++;

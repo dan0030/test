@@ -9,6 +9,8 @@ import { pageHead } from '../common.js';
 import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
 import { removeRoomFolder } from '../images.js';
 import { renderRoomFolders, renderRoomFolderPage } from './room-folder.js';
+import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
+import { renderRoomWishes } from './room-wishes.js';
 
 const sb = () => store.sb;
 const cloud = () => store.mode === 'cloud' && !!sb();
@@ -141,12 +143,13 @@ function roomDialog(r = null) {
 }
 
 // ---------------- 작업실 화면 ----------------
-const TABS = [['folders', 'folder-heart', '페어 폴더'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
+const TABS = [['folders', 'folder-heart', '페어 폴더'], ['wishes', 'gift', '커미션'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
 
 export function renderRoom(root, parts, q) {
   if (!cloud()) { needCloud(root); return null; }
   const id = parts[1];
   if (parts[2] === 'f' && parts[3]) return renderRoomFolderPage(root, id, parts[3], q);
+  if (parts[2] === 'd' && parts[3]) { openDoc(root, id, parts[3], parts[4] || 'view'); return null; }
   if (parts[2] === 'p' && parts[4] === 'edit') return renderPostEdit(root, id, parts[3]);
   if (parts[2] === 'p') { renderPostView(root, id, parts[3]); return null; }
   const tab = TABS.some(([k]) => k === q.get('tab')) ? q.get('tab') : 'folders';
@@ -168,6 +171,7 @@ export function renderRoom(root, parts, q) {
     const body = root.querySelector('#room-body');
     const redraw = () => renderRoom(root, parts, q);
     if (tab === 'folders') renderRoomFolders(body, room, ctx);
+    if (tab === 'wishes') renderRoomWishes(body, room, ctx);
     if (tab === 'deadline') tabDeadline(body, room, ctx);
     if (tab === 'todo') tabTodo(body, room, ctx, q);
     if (tab === 'chat') tabChat(body, room, ctx, q);
@@ -199,11 +203,22 @@ async function getPost(postId, ask = true) {
   }
 }
 
+// 캐릭터·세계관·연성: 개인 작업실과 같은 에디터로 열기
+async function openDoc(root, roomId, postId, mode) {
+  root.innerHTML = '<p class="muted">불러오는 중…</p>';
+  let p;
+  try { p = await getPost(postId); } catch (e) { root.innerHTML = emptyState('file-x', '문서를 열 수 없어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); return; }
+  if (p.locked) { root.innerHTML = emptyState('lock', '비밀번호가 걸린 문서예요', '비밀번호를 아는 참여자만 볼 수 있어요.', `<button class="btn primary" id="pv-retry">${icon('lock-open', 16)} 비밀번호 넣기</button> <a class="btn ghost" href="${esc(backHref(roomId, p))}">폴더로</a>`); root.querySelector('#pv-retry').onclick = () => openDoc(root, roomId, postId, mode); return; }
+  if (!EDITOR_KINDS.includes(p.kind)) { location.replace(`#/room/${roomId}/p/${postId}`); return; }
+  await mountRoomDoc(p, roomId, mode, pwMemo.get(postId) || null);
+}
+
 async function renderPostView(root, roomId, postId) {
   root.innerHTML = '<p class="muted">불러오는 중…</p>';
   let p;
   try { p = await getPost(postId); } catch (e) { root.innerHTML = emptyState('file-x', '글을 열 수 없어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); return; }
   if (p.locked) { root.innerHTML = emptyState('lock', '비밀번호가 걸린 글이에요', '비밀번호를 아는 참여자만 볼 수 있어요.', `<button class="btn primary" id="pv-retry">${icon('lock-open', 16)} 비밀번호 넣기</button> <a class="btn ghost" href="${esc(backHref(roomId, p))}">폴더로</a>`); root.querySelector('#pv-retry').onclick = () => renderPostView(root, roomId, postId); return; }
+  if (EDITOR_KINDS.includes(p.kind)) { mountRoomDoc(p, roomId, 'view', pwMemo.get(p.id) || null); return; }
   root.innerHTML = `
     <div class="edit-head">
       <a class="btn ghost sm" href="${esc(backHref(roomId, p))}">${icon('arrow-left', 16)}<span>${p.folder_id ? '폴더' : '작업실'}</span></a>
@@ -266,6 +281,7 @@ function renderPostEdit(view, roomId, postId) {
     try { p = await getPost(postId); } catch (e) { root.innerHTML = emptyState('file-x', '글을 열 수 없어요', errMsg(e), `<a class="btn" href="#/room/${esc(roomId)}">작업실로</a>`); return; }
     if (!st.alive) return;
     if (p.locked || !p.can_edit) { location.replace(`#/room/${roomId}/p/${postId}`); return; }
+    if (EDITOR_KINDS.includes(p.kind)) { mountRoomDoc(p, roomId, 'edit', pwMemo.get(p.id) || null); return; }
     st.p = p;
     root.innerHTML = `
       <div class="edit-head">
@@ -292,12 +308,12 @@ function renderPostEdit(view, roomId, postId) {
   return { cleanup: () => { st.alive = false; if (st.dirty && !st.conflict) save(); } };
 }
 
-async function postSettings(p) {
+export async function postSettings(p) {
   const v = await modal({
     title: '글 종류 · 공개 범위 · 편집 권한',
     body: `<div class="form">
       <label class="lbl" for="ps-kind">글 종류 (폴더 안 탭)</label>
-      <select class="input" id="ps-kind">${KINDS.filter((k) => k !== 'post' || p.kind === 'post').map((k) => `<option value="${k}" ${(p.kind || 'post') === k ? 'selected' : ''}>${esc(kindInfo(k).label)}</option>`).join('')}</select>
+      <select class="input" id="ps-kind">${(p.kind === 'character' || p.kind === 'world' ? ['character', 'world'] : p.kind === 'story' ? ['story'] : KINDS.filter((k) => !EDITOR_KINDS.includes(k) && (k !== 'post' || p.kind === 'post'))).map((k) => `<option value="${k}" ${(p.kind || 'post') === k ? 'selected' : ''}>${esc(kindInfo(k).label)}</option>`).join('')}</select>
       <span class="lbl">누가 볼 수 있나요?</span>
       ${Object.entries(VIS).map(([k, [ic, n, d]]) => `<label class="radio-card"><input type="radio" name="ps-vis" value="${k}" ${p.visibility === k ? 'checked' : ''}><span>${icon(ic, 16)} <b>${n}</b><small>${d}</small></span></label>`).join('')}
       <div id="ps-pw-row" ${p.visibility === 'password' ? '' : 'hidden'}><label class="lbl" for="ps-pw">비밀번호 ${p.has_pw ? '(바꿀 때만 적기)' : ''}</label><input class="input" id="ps-pw" type="password" maxlength="64" autocomplete="new-password" placeholder="4자 이상"></div>

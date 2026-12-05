@@ -124,7 +124,7 @@ function photoView(body, folders, single, view = 'all') {
 }
 
 // 여러 폴더 중 하나 고르기 (폴더가 하나뿐이면 바로 그 폴더)
-async function pickFolder(folders, title) {
+export async function pickFolder(folders, title) {
   if (folders.length === 1) return folders[0];
   const id = await modal({
     title,
@@ -293,7 +293,7 @@ function withStatus(w, status) {
   return nw;
 }
 
-function wishCard(w, tag = '') {
+export function wishCard(w, tag = '') {
   const st = STATUS[w.status] || STATUS.want;
   const site = w.site || host(w.url);
   const prices = pricesOf(w);
@@ -465,7 +465,7 @@ export function renderAllWishes(root, q) {
 }
 
 // 추가·수정 창: 링크 → 미리보기 → 가격표 → 신청 정보(신청일·마감일·받은 날·작업물) → 메모
-function wishDialog(old, f = null) {
+export function wishDialog(old, f = null) {
   const base = { id: uuid(), url: '', title: '', desc: '', image: '', icon: '', site: '', status: 'want', note: '', appliedAt: '', dueAt: '', doneAt: '', works: [], at: new Date().toISOString() };
   const w = { ...base, ...(old || {}) };
   const prices = pricesOf(w).map((p) => ({ name: p.name || '', amount: p.amount || '', pick: !!p.pick }));
