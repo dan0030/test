@@ -39,11 +39,26 @@ export async function enable() {
 }
 export function disable() { try { localStorage.setItem(ON_KEY, '0'); } catch { /* noop */ } }
 
-async function show(title, body, tag) {
-  const opt = { body, tag, icon: 'favicon.svg', badge: 'favicon.svg', data: { url: './#/' }, renotify: true };
+async function show(title, body, tag, hash = '#/') {
+  const opt = { body, tag, icon: 'favicon.svg', badge: 'favicon.svg', data: { url: `./${hash}` }, renotify: true };
   const r = await swReg();
   if (r?.showNotification) { try { await r.showNotification(title, opt); return; } catch { /* 아래로 */ } }
-  try { const n = new Notification(title, opt); n.onclick = () => { window.focus(); location.hash = '#/'; n.close(); }; } catch { /* 모바일 등 */ }
+  try { const n = new Notification(title, opt); n.onclick = () => { window.focus(); location.hash = hash; n.close(); }; } catch { /* 모바일 등 */ }
+}
+
+/** 채팅 같은 즉시 알림 (알림이 켜져 있을 때만). 누르면 hash 화면으로 */
+export async function showNow(title, body, tag, hash) {
+  if (!enabled()) return false;
+  await show(title, body, tag, hash);
+  return true;
+}
+
+// 알림을 눌렀을 때 이미 열린 O-note 창이 그 화면으로 가도록 (서비스 워커가 알려줌)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type !== 'onote-open' || typeof e.data.url !== 'string') return;
+    try { const h = new URL(e.data.url, location.href).hash; if (h && h !== location.hash) location.hash = h; } catch { /* noop */ }
+  });
 }
 
 export async function test() {

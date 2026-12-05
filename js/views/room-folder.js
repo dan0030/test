@@ -31,7 +31,6 @@ const ERR = {
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
 const VIS = { public: ['globe', '공개'], private: ['eye-off', '비공개'], password: ['lock', '비밀번호'] };
 const textLen = (html) => { const el = document.createElement('div'); el.innerHTML = html; return (el.textContent || '').replace(/\s/g, '').length; };
-const nowIso = () => new Date().toISOString();
 
 // ---------------- 폴더 객체 (개인 폴더와 같은 모양: { id, data }) ----------------
 function folderObj(roomId, r) {
@@ -292,16 +291,6 @@ export function itemToRoomPost(it) {
   return { kind: it.type, title: (title || '제목 없음').slice(0, 200), html };
 }
 
-// 문서에 들어 있는 사진 (내 사진 저장소 참조 · https 주소)
-function itemPhotos(it) {
-  const json = JSON.stringify(it.data);
-  const found = [
-    ...['image', 'cover'].map((k) => it.data[k]).filter((v) => typeof v === 'string' && (isRef(v) || /^https:/.test(v))),
-    ...(json.match(/oimg:[\w-]+\/[\w.-]+/g) || []),
-    ...[...json.matchAll(/<img[^>]*?\ssrc=\\"(https:\/\/[^"\\]+)\\"/g)].map((m) => m[1]),
-  ];
-  return [...new Set(found)].slice(0, 30);
-}
 
 
 // 내 사진(oimg) 참조를 작업실 사진으로 복사 (같은 사진은 한 번만)
@@ -316,11 +305,9 @@ async function copyRefs(roomId, value, memo = new Map()) {
   return value;
 }
 
-// 글들을 폴더에 복사 → { made, photos(사진 탭에 넣을 것) }
-async function importItems(roomId, folderId, items, { vis, photos }, memo) {
+// 글들을 폴더에 복사 → 만든 글 수. 글 속 사진은 문서와 함께만 복사되고, 작업실 사진 탭에는 넣지 않음
+async function importItems(roomId, folderId, items, { vis }, memo) {
   let made = 0;
-  const newPhotos = [];
-  const tabMemo = new Map();
   for (const it of items) {
     try {
       if (EDITOR_KINDS.includes(it.type)) {
@@ -339,15 +326,8 @@ async function importItems(roomId, folderId, items, { vis, photos }, memo) {
       toast(errMsg(e), 'error');
       break;
     }
-    if (!photos) continue;
-    for (const src of itemPhotos(it)) {
-      if (newPhotos.length >= 60) break;
-      // 사진 탭 사진은 문서 속 사진과 따로 복사 (사진 탭에서 지워도 문서 사진은 남게)
-      const s = isRef(src) ? await copyRefs(roomId, src, tabMemo) : src;
-      if (s) newPhotos.push({ id: crypto.randomUUID(), src: s, cap: it.data.title || '', at: nowIso() });
-    }
   }
-  return { made, photos: newPhotos };
+  return made;
 }
 
 const visOptions = `<span class="lbl">작업실에서 누가 볼 수 있나요?</span>
@@ -372,14 +352,13 @@ export async function importDialog(roomId, f, kind) {
         <div class="seg" id="ri-type"><button type="button" data-t="all" class="${typeF === 'all' ? 'on' : ''}">전체</button>${IMPORT_TYPES.filter((t) => items.some((i) => i.type === t)).map((t) => `<button type="button" data-t="${t}" class="${typeF === t ? 'on' : ''}">${esc(TYPES[t].label)}</button>`).join('')}</div></div>
       <div class="ri-list" id="ri-list"></div>
       ${visOptions}
-      <label class="check"><input type="checkbox" id="ri-photo" checked><span>글에 들어 있는 사진은 작업실 <b>사진</b> 탭에도 함께 복사하기</span></label>
       <p class="muted small">캐릭터·세계관·연성은 원래 에디터 모양 그대로 복사돼요(사진 포함). 플롯·썰·메모는 글 내용만 옮겨져요. 글은 원래 종류 탭으로 들어가요.</p>
     </div>`,
     actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
       label: '불러오기', cls: 'primary', icon: 'download',
       value: (w) => {
         if (!picked.size) { toast('불러올 글을 골라 주세요', 'error'); return false; }
-        return { vis: w.querySelector('[name="ri-vis"]:checked').value, photos: w.querySelector('#ri-photo').checked };
+        return { vis: w.querySelector('[name="ri-vis"]:checked').value };
       },
     }],
     onOpen: (w) => {
@@ -404,9 +383,8 @@ export async function importDialog(roomId, f, kind) {
   if (!v) return 0;
   const chosen = items.filter((i) => picked.has(i.id));
   toast(chosen.length > 1 ? `글 ${chosen.length}개를 불러오는 중…` : '불러오는 중…');
-  const { made, photos } = await importItems(roomId, f.id, chosen, v, new Map());
-  if (photos.length) await addRoomPhotos(roomId, photos);
-  if (made) toast(`글 ${made}개를 불러왔어요${photos.length ? ` (사진 ${photos.length}장은 작업실 사진 탭에)` : ''}`, 'ok');
+  const made = await importItems(roomId, f.id, chosen, v, new Map());
+  if (made) toast(`글 ${made}개를 불러왔어요`, 'ok');
   return made;
 }
 
@@ -420,17 +398,16 @@ export async function importFolderDialog(roomId) {
     title: '내 페어 폴더 불러오기',
     wide: true,
     body: `<div class="form">
-      <p class="muted small">${icon('copy', 13)} 고른 폴더의 <b>복사본</b>을 이 작업실에 만들어요. 폴더 이름·멤버·색, 폴더 안의 캐릭터·세계관·연성·플롯·썰·메모, 모은 사진(작업실 사진 탭으로)이 함께 복사돼요. 개인 작업실의 원본은 그대로예요.</p>
+      <p class="muted small">${icon('copy', 13)} 고른 폴더의 <b>복사본</b>을 이 작업실에 만들어요. 폴더 이름·멤버·색과 폴더 안의 캐릭터·세계관·연성·플롯·썰·메모가 함께 복사돼요. 개인 폴더의 사진 모음은 복사하지 않고, 문서 안에 쓰인 사진만 문서와 함께 옮겨져요. 개인 작업실의 원본은 그대로예요.</p>
       <div class="ri-list" id="rf-list">${folders.map((fo, i) => `<label class="ri-row"><input type="radio" name="rf-pick" value="${esc(fo.id)}" ${i ? '' : 'checked'}>
-        <span class="fpick-ic">${folderIcon(fo.data)}</span><b>${esc(fo.data.title || '폴더')}</b><span class="muted small">글 ${count(fo)} · 사진 ${(fo.data.photos || []).length}</span></label>`).join('')}</div>
+        <span class="fpick-ic">${folderIcon(fo.data)}</span><b>${esc(fo.data.title || '폴더')}</b><span class="muted small">글 ${count(fo)}</span></label>`).join('')}</div>
       ${visOptions}
       <label class="check"><input type="checkbox" id="rf-docs" checked><span>폴더 안의 글도 함께 복사하기</span></label>
-      <label class="check"><input type="checkbox" id="ri-photo" checked><span>글에 들어 있는 사진도 작업실 <b>사진</b> 탭에 함께 복사하기</span></label>
       <p class="muted small">캐릭터·세계관·연성은 원래 모양 그대로 복사되고, 플롯·썰·메모는 글 내용이 옮겨져요. 페어틀·커미션·개인 댓글은 복사되지 않아요. 사진은 작업실 사진 공간(50MB)을 써요.</p>
     </div>`,
     actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
       label: '불러오기', cls: 'primary', icon: 'download',
-      value: (w) => ({ id: w.querySelector('[name="rf-pick"]:checked')?.value, vis: w.querySelector('[name="ri-vis"]:checked').value, docs: w.querySelector('#rf-docs').checked, photos: w.querySelector('#ri-photo').checked }),
+      value: (w) => ({ id: w.querySelector('[name="rf-pick"]:checked')?.value, vis: w.querySelector('[name="ri-vis"]:checked').value, docs: w.querySelector('#rf-docs').checked }),
     }],
   });
   const src = v && folders.find((fo) => fo.id === v.id);
@@ -442,33 +419,19 @@ export async function importFolderDialog(roomId) {
   try {
     data = await copyRefs(roomId, {
       title: d.title || '폴더', desc: d.desc || '', color: d.color || '', emoji: d.emoji || '', iconImg: d.iconImg || '',
-      members: membersOf(d), photos: d.photos || [],
-    }, new Map()); // 폴더 사진은 문서 속 사진과 따로 복사
+      members: membersOf(d),
+    }, memo); // 폴더 아이콘 사진만 (사진 모음은 복사하지 않음)
   } catch { toast('사진을 복사하지 못했어요', 'error'); return null; }
-  const folderPhotos = (data.photos || []).filter((p) => p.src).map((p) => ({ ...p, cap: p.cap || data.title }));
-  delete data.photos;
   let id;
   try { id = await rpc('room_pfolder_create', { p_room: roomId, p_data: data }); } catch (e) { toast(errMsg(e), 'error'); return null; }
   let made = 0;
-  let extra = [];
-  if (v.docs) {
-    const items = inFolder(src.id).filter((i) => IMPORT_TYPES.includes(i.type));
-    const r = await importItems(roomId, id, items, v, memo);
-    made = r.made; extra = r.photos;
-  }
-  if (folderPhotos.length || extra.length) await addRoomPhotos(roomId, [...folderPhotos, ...extra]);
+  if (v.docs) made = await importItems(roomId, id, inFolder(src.id).filter((i) => IMPORT_TYPES.includes(i.type)), v, memo);
   toast(`'${data.title}' 폴더를 불러왔어요${made ? ` (글 ${made}개)` : ''}`, 'ok');
   return id;
 }
 
 // ---------------- 작업실 공동 사진 탭 ----------------
 // 개인 페어 폴더의 사진 화면(folder-extras.js)을 그대로 쓰고, 저장만 작업실 공동 사진으로
-async function addRoomPhotos(roomId, photos) {
-  try {
-    const r = await rpc('room_photos_get', { p_room: roomId });
-    await rpc('room_photos_set', { p_room: roomId, p_photos: [...photos, ...(r?.photos || [])] });
-  } catch (e) { toast('사진을 작업실 사진 탭에 넣지 못했어요', 'error'); }
-}
 
 export async function renderRoomPhotos(body, room, ctx) {
   body.innerHTML = '<p class="muted">불러오는 중…</p>';

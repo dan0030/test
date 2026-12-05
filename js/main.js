@@ -606,6 +606,7 @@ function mount() {
   if (store.mode === 'cloud') {
     Community.refreshMailBadge();
     Rooms.refreshRoomBadge();
+    Rooms.startChatWatch();
     // TRPG 이용권 상태를 받아 메뉴에 반영 (잠김 / 사용 중 / 기간 끝남)
     Trpg.loadState().then(() => document.dispatchEvent(new Event('onote-nav'))).catch(() => {});
     Admin.adminStatus().then((st) => { const a = $('#nav-admin'); if (a && st.admin) a.hidden = false; }).catch(() => {});

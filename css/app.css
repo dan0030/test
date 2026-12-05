@@ -1523,3 +1523,40 @@ button.seg-a { border: 0; background: none; cursor: pointer; font: inherit; }
 .lb-tag button { border: 0; background: none; color: inherit; cursor: pointer; display: grid; place-items: center; padding: 2px; border-radius: 50%; }
 .lb-tag button:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .lb-tags .input { flex: 1; min-width: 140px; max-width: 240px; padding-top: 6px; padding-bottom: 6px; }
+
+/* 채팅: 알림 끄기 · 읽음 표시 */
+.chat-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chat-bar .btn.on { color: var(--sub); border-style: dashed; }
+.chat-rooms .ch-off { display: inline-grid; color: var(--sub); opacity: .8; }
+.msg-r { font-size: 11px; color: var(--accent); font-weight: 600; margin-right: 4px; }
+.msg-r:empty { display: none; }
+.msg-r.unread { color: #d18a00; }
+.chat-rooms .ch-off[hidden] { display: none; }
+
+/* 마감 트래커: 참여자별 진행 계획 */
+.dl-pbtn { white-space: nowrap; }
+.dl-pbtn.on { color: var(--accent); border-color: var(--accent); }
+.dl-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; padding: 10px 14px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line); align-items: start; }
+.dl-plans > p, .dl-plans > .pl-new { grid-column: 1 / -1; margin: 0; justify-self: start; }
+.pl-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.pl-card.mine { border-color: var(--accent); }
+.pl-card header { display: flex; align-items: center; gap: 6px; }
+.pl-st { width: auto; padding: 3px 8px; font-size: 12.5px; }
+.pl-chip.doing { color: #a86a10; }
+.pl-chip.done { color: var(--accent); }
+.pl-bar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.pl-bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .2s; }
+.pl-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pl-items li { display: flex; align-items: center; gap: 8px; }
+.pl-items .dl-check span { width: 18px; height: 18px; border-radius: 6px; }
+.pl-items .dl-check input:checked + span::after { width: 5px; height: 9px; }
+.pl-t { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.pl-items li.done .pl-t { text-decoration: line-through; color: var(--sub); }
+.pl-d { font-size: 11.5px; font-weight: 700; color: var(--sub); background: var(--surface-2); border-radius: 99px; padding: 1px 7px; white-space: nowrap; }
+.pl-d.soon { color: #a86a10; background: color-mix(in srgb, #e3a13c 20%, transparent); }
+.pl-d.over { color: var(--danger); background: color-mix(in srgb, var(--danger) 15%, transparent); }
+.pl-add { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.pl-add .input[type="date"] { grid-row: 2; grid-column: 1; }
+.pl-add .input { min-width: 0; padding-top: 6px; padding-bottom: 6px; }
+.pl-clear { justify-self: start; }
+@media (max-width: 640px) { .dl-pbtn { padding-inline: 8px; } }
