@@ -83,7 +83,8 @@ async function saveNow(it, { force = false } = {}) {
     r.version = res.version; r.conflict = false;
   } catch (e) {
     const m = e?.message || '';
-    if (m.includes('room_conflict')) { r.conflict = true; onConflict(it); } else if (m.includes('room_no_edit')) toast('이 문서를 고칠 권한이 없어요. 고친 내용은 저장되지 않아요.', 'error');
+    if (m.includes('room_conflict')) { r.conflict = true; onConflict(it); } else if (m.includes('room_folder_locked')) toast('폴더를 만든 사람만 고칠 수 있게 잠긴 폴더예요. 고친 내용은 저장되지 않아요.', 'error');
+    else if (m.includes('room_no_edit')) toast('이 문서를 고칠 권한이 없어요. 고친 내용은 저장되지 않아요.', 'error');
     else if (m.includes('too_big')) toast('문서가 너무 커요 (최대 약 1MB). 사진은 올리기로 넣어 주세요.', 'error');
     else if (m.includes('room_space')) toast('이 작업실의 글 저장 공간(30MB)이 가득 찼어요.', 'error');
     else toast('작업실에 저장하지 못했어요. 잠시 후 다시 시도해 주세요.', 'error');

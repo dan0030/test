@@ -8,7 +8,7 @@ import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce, TYP
 import { pageHead } from '../common.js';
 import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
 import { removeRoomFolder } from '../images.js';
-import { renderRoomFolders, renderRoomFolderPage } from './room-folder.js';
+import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos } from './room-folder.js';
 import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
 import { renderRoomWishes } from './room-wishes.js';
 
@@ -30,6 +30,7 @@ const ERR = {
   room_post_limit: '이 작업실의 글이 1000개를 넘었어요.',
   room_space: '이 작업실의 글 저장 공간(30MB)이 가득 찼어요.',
   room_no_edit: '이 글을 고칠 권한이 없어요.',
+  room_folder_locked: '폴더를 만든 사람만 고칠 수 있게 잠긴 폴더예요.',
   room_conflict: '다른 참여자가 먼저 고쳤어요.',
   room_need_password: '비밀번호를 넣어 주세요.',
   room_bad_password: '비밀번호는 4~64자로 정해 주세요.',
@@ -143,7 +144,7 @@ function roomDialog(r = null) {
 }
 
 // ---------------- 작업실 화면 ----------------
-const TABS = [['folders', 'folder-heart', '페어 폴더'], ['wishes', 'gift', '커미션'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
+const TABS = [['folders', 'folder-heart', '페어 폴더'], ['wishes', 'gift', '커미션'], ['photos', 'images', '사진'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
 
 export function renderRoom(root, parts, q) {
   if (!cloud()) { needCloud(root); return null; }
@@ -172,12 +173,13 @@ export function renderRoom(root, parts, q) {
     const redraw = () => renderRoom(root, parts, q);
     if (tab === 'folders') renderRoomFolders(body, room, ctx);
     if (tab === 'wishes') renderRoomWishes(body, room, ctx);
+    if (tab === 'photos') renderRoomPhotos(body, room, ctx);
     if (tab === 'deadline') tabDeadline(body, room, ctx);
     if (tab === 'todo') tabTodo(body, room, ctx, q);
     if (tab === 'chat') tabChat(body, room, ctx, q);
     if (tab === 'members') tabMembers(body, room, redraw);
   })();
-  return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); } };
+  return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); try { ctx.flush?.(); } catch { /* noop */ } } };
 }
 
 // ----- 폴더 안 글 (보기·편집) -----

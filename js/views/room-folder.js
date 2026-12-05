@@ -4,11 +4,12 @@
 //   사진·커미션은 개인 페어 폴더 화면(folder-extras.js)을 그대로 쓰고, 저장만 작업실 서버로 보냄
 // - 불러오기는 언제나 '복사본'. 개인 작업실 원본은 그대로이고, 다른 참여자에게는 불러온 것만 보임
 import { store, all, inFolder } from '../store.js';
-import { icon, esc, modal, toast, TYPES, isRef, htmlToText, debounce, emptyState, folderIcon, timeAgo, confirmBox } from '../ui.js';
+import { icon, esc, modal, toast, TYPES, isRef, htmlToText, debounce, emptyState, folderIcon, timeAgo, confirmBox, bgAttrs } from '../ui.js';
 import { cleanInlineHtml, richOrText } from '../form.js';
 import { saveRoomImage, copyToRoom, removeRoomImages } from '../images.js';
 import { newFolderDialog, membersOf, membersHTML } from '../common.js';
 import { renderPhotos } from './folder-extras.js';
+
 import { EDITOR_KINDS, cleanDocData } from './room-docs.js';
 
 const sb = () => store.sb;
@@ -17,7 +18,7 @@ async function rpc(fn, args) {
   if (error) throw error;
   return data;
 }
-const FOLDER_KEYS = ['title', 'desc', 'color', 'emoji', 'iconImg', 'members', 'photos'];
+const FOLDER_KEYS = ['title', 'desc', 'color', 'emoji', 'iconImg', 'members', 'locked'];
 const DOC_TABS = ['character', 'world', 'story', 'plot', 'ssul', 'memo'];
 const roomRefs = (v) => new Set(JSON.stringify(v || {}).match(/rimg:[\w-]+\/[\w.-]+/g) || []);
 const ERR = {
@@ -29,6 +30,7 @@ const ERR = {
   room_post_limit: '이 작업실의 글이 1000개를 넘었어요.',
   room_space: '이 작업실의 글 저장 공간(30MB)이 가득 찼어요.',
   room_post_too_big: '글이 너무 길어요 (한 글 최대 약 500KB).',
+  room_folder_locked: '폴더를 만든 사람만 고칠 수 있게 잠긴 폴더예요.',
 };
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
 const VIS = { public: ['globe', '공개'], private: ['eye-off', '비공개'], password: ['lock', '비밀번호'] };
@@ -39,7 +41,7 @@ const nowIso = () => new Date().toISOString();
 function folderObj(roomId, r) {
   const f = { id: r.id, type: 'folder', data: { ...(r.data || {}) }, info: r };
   const pending = new Map();
-  let sent = roomRefs(f.data);
+  let sent = roomRefs(FOLDER_KEYS.map((k) => f.data[k]));
   const send = async () => {
     if (!pending.size) return;
     const batch = [...pending.entries()];
@@ -84,14 +86,15 @@ export async function renderRoomFolders(body, room, ctx) {
   if (!ctx.alive) return;
   const btns = `<button type="button" class="btn primary" data-new>${icon('folder-plus', 18)} 새 폴더</button>
     <button type="button" class="btn ghost" data-imp>${icon('download', 18)} 내 페어 폴더 불러오기</button>`;
+  // 개인 페어 폴더 목록과 같은 카드
   const stats = (r) => {
     const c = r.counts || {};
+    const n = DOC_TABS.reduce((x, t) => x + (+c[t] || 0), 0);
     const parts = DOC_TABS.map((t) => (c[t] ? `<span title="${TYPES[t].label}">${icon(TYPES[t].icon, 13)} ${c[t]}</span>` : ''));
-    if (r.photos) parts.push(`<span title="사진">${icon('images', 13)} ${r.photos}</span>`);
-    return parts.join('') || '<span class="muted">비어 있음</span>';
+    if (r.locked) parts.push(`<span title="만든 사람(${esc(r.by)})만 고칠 수 있어요">${icon('lock', 13)} ${esc(r.by)}</span>`);
+    return parts.join('') + (n ? '' : '<span class="muted">비어 있음</span>');
   };
   body.innerHTML = `
-    <p class="hint">${icon('info', 14)} 작업실 참여자가 함께 쓰는 페어 폴더예요. 폴더 안에 캐릭터·세계관·연성·플롯·썰·메모를 쓰고 사진을 모아요. 커미션은 작업실의 <b>커미션</b> 탭에서 함께 정리해요. 내 페어 폴더를 불러오면 <b>복사본</b>이 만들어지고 원본은 그대로예요.</p>
     <div class="toolbar-row">${btns}</div>
     ${list.length ? `<div class="folder-grid">${list.map((r) => {
     const d = r.data || {};
@@ -99,9 +102,8 @@ export async function renderRoomFolders(body, room, ctx) {
         <div class="fc-emoji">${folderIcon(d)}</div>
         <h3>${esc(d.title || '폴더')}</h3>
         ${membersOf(d).length ? `<div class="fc-pair">${membersHTML(membersOf(d))}</div>` : ''}
-        ${d.desc ? `<p>${esc(d.desc)}</p>` : ''}
+        <p>${esc(d.desc || '')}</p>
         <div class="fc-stats">${stats(r)}</div>
-        <p class="small">${esc(r.by)}${r.mine ? ' (나)' : ''} · ${timeAgo(r.updated_at)}</p>
       </a>`;
   }).join('')}</div>`
     : emptyState('folder-heart', '아직 페어 폴더가 없어요', '새 폴더를 만들거나, 내 개인 작업실의 페어 폴더를 복사해 불러와 보세요.')}`;
@@ -116,7 +118,7 @@ export async function renderRoomFolders(body, room, ctx) {
 // ---------------- 폴더 화면 ----------------
 export function renderRoomFolderPage(root, roomId, fid, q) {
   const ctx = { alive: true, f: null };
-  const tab = [...DOC_TABS, 'photos'].includes(q.get('tab')) ? q.get('tab') : 'character';
+  const tab = DOC_TABS.includes(q.get('tab')) ? q.get('tab') : 'character';
   root.innerHTML = '<p class="muted">불러오는 중…</p>';
   (async () => {
     let r;
@@ -130,8 +132,9 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
     const draw = () => {
       const d = f.data;
       const cnt = (t) => posts.filter((p) => p.kind === t).length;
-      const tabs = [...DOC_TABS.map((t) => [t, TYPES[t].icon, `${TYPES[t].label} ${cnt(t) || ''}`]),
-        ['photos', 'images', `사진 ${(d.photos || []).length || ''}`]];
+      const tabs = DOC_TABS.map((t) => [t, TYPES[t].icon, `${TYPES[t].label} ${cnt(t) || ''}`]);
+      const locked = !!d.locked;
+      const canEdit = !locked || r.mine;
       root.innerHTML = `
         <a class="btn ghost sm" href="#/room/${esc(roomId)}">${icon('arrow-left', 16)}<span>작업실</span></a>
         <header class="folder-hero" style="--c:${esc(d.color || '#ccc')};margin-top:10px">
@@ -140,24 +143,33 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
             <h1>${esc(d.title || '폴더')}</h1>
             ${membersOf(d).length ? `<div class="fh-pair">${membersHTML(membersOf(d))}</div>` : ''}
             ${d.desc ? `<p>${esc(d.desc)}</p>` : ''}
-            <p class="small muted">${icon('users', 13)} 작업실 참여자가 함께 쓰는 폴더 · 만든 사람 ${esc(r.by)}</p>
+            <p class="small muted">${locked ? `${icon('lock', 13)} 만든 사람(${esc(r.by)})만 고칠 수 있는 폴더예요. 다른 참여자는 읽기만 해요.` : `${icon('users', 13)} 작업실 참여자가 함께 쓰는 폴더 · 만든 사람 ${esc(r.by)}`}</p>
           </div>
           <div class="fh-act">
-            <button class="btn ghost sm" id="rf-edit">${icon('pencil', 15)}<span>수정</span></button>
+            ${r.mine ? `<button class="btn ghost sm" id="rf-lock" title="켜면 나만 이 폴더와 안의 글을 고칠 수 있어요">${icon(locked ? 'lock' : 'lock-open', 15)}<span>${locked ? '나만 수정 중' : '나만 수정'}</span></button>` : ''}
+            ${canEdit ? `<button class="btn ghost sm" id="rf-edit">${icon('pencil', 15)}<span>수정</span></button>` : ''}
             ${r.can_delete ? `<button class="btn ghost sm danger" id="rf-del" aria-label="폴더 삭제">${icon('trash', 15)}</button>` : ''}
           </div>
         </header>
         <div class="tabs">${tabs.map(([k, ic, n]) => `<a class="tab ${tab === k ? 'on' : ''}" href="${f.room.href(k)}">${icon(ic, 16)} ${esc(n)}</a>`).join('')}</div>
         <div id="rf-body"></div>`;
-      root.querySelector('#rf-edit').onclick = async () => {
+      root.querySelector('#rf-lock')?.addEventListener('click', async () => {
+        const next = !locked;
+        if (next && !(await confirmBox('이 폴더를 나만 고칠 수 있게 잠글까요? 다른 참여자는 폴더 정보와 안의 글을 읽기만 할 수 있어요. 언제든 다시 풀 수 있어요.', '잠그기'))) return;
+        await f.room.update({ locked: next });
+        toast(next ? '나만 고칠 수 있게 잠갔어요' : '잠금을 풀었어요. 다시 참여자 모두 함께 고칠 수 있어요', 'ok');
+        posts = await rpc('room_posts', { p_room: roomId, p_folder: fid }).catch(() => posts);
+        if (ctx.alive) draw();
+      });
+      root.querySelector('#rf-edit')?.addEventListener('click', async () => {
         const res = await folderForm(roomId, f);
         if (!res) return;
         await f.room.update(pick(res));
         draw();
-      };
+      });
       root.querySelector('#rf-del')?.addEventListener('click', async () => {
         const n = posts.length;
-        if (!(await confirmBox(`'${d.title || '폴더'}' 폴더를 지울까요? 폴더 안의 글${n ? ` ${n}개` : ''}·사진이 참여자 모두에게서 사라지고 되돌릴 수 없어요.`, '폴더 삭제', true))) return;
+        if (!(await confirmBox(`'${d.title || '폴더'}' 폴더를 지울까요? 폴더 안의 글${n ? ` ${n}개` : ''}이 참여자 모두에게서 사라지고 되돌릴 수 없어요.`, '폴더 삭제', true))) return;
         try {
           await removeRoomImages([...roomRefs(f.data)]).catch(() => {});
           await rpc('room_pfolder_delete', { p_folder: fid });
@@ -166,8 +178,7 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
         } catch (e) { toast(errMsg(e), 'error'); }
       });
       const body = root.querySelector('#rf-body');
-      if (tab === 'photos') return renderPhotos(body, f, draw);
-      return docTab(body, roomId, f, tab, posts, async () => { posts = await rpc('room_posts', { p_room: roomId, p_folder: fid }).catch(() => posts); if (ctx.alive) draw(); });
+      return docTab(body, roomId, f, tab, posts, canEdit, async () => { posts = await rpc('room_posts', { p_room: roomId, p_folder: fid }).catch(() => posts); if (ctx.alive) draw(); });
     };
     draw();
   })();
@@ -175,22 +186,30 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
 }
 
 // 캐릭터·세계관·연성·플롯·썰·메모 탭: 폴더 안 작업실 글 목록
-function docTab(body, roomId, f, kind, posts, reload) {
+function docTab(body, roomId, f, kind, posts, canEdit, reload) {
   const t = TYPES[kind];
   const list = posts.filter((p) => p.kind === kind);
-  const btns = `<button type="button" class="btn primary" data-add>${icon('plus', 18)} 새 ${esc(t.label)}</button>
-    <button type="button" class="btn ghost" data-imp>${icon('download', 18)} 내 글 불러오기</button>`;
-  body.innerHTML = list.length ? `<div class="toolbar-row">${btns}</div>
-    <div class="room-posts card">${list.map((p) => `
-      <a class="rp-row" href="#/room/${esc(roomId)}/${EDITOR_KINDS.includes(kind) ? 'd' : 'p'}/${esc(p.id)}">
-        <span class="rp-t">${p.visibility === 'password' && !p.mine ? icon('lock', 14) : ''}${esc(p.title || '제목 없음')}</span>
-        <span class="rp-meta">${p.imported ? `<span class="chip" title="개인 작업실에서 복사해 온 글">${icon('download', 12)} 불러옴</span>` : ''}<span class="chip">${icon(VIS[p.visibility][0], 12)} ${VIS[p.visibility][1]}</span>${p.edit_mode === 'members' ? `<span class="chip">${icon('users', 12)} 함께 편집</span>` : ''}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${p.chars.toLocaleString()}자 · ${timeAgo(p.updated_at)}${p.updated_by !== p.author ? ` ${esc(p.updated_by)} 수정` : ''}</span></span>
-      </a>`).join('')}</div>`
-    : emptyState(t.icon, `이 폴더에 ${t.label}이(가) 없어요`, `새로 쓰거나, 내 개인 작업실의 ${t.label}을(를) 복사해 불러와 보세요.`, btns);
-  body.querySelector('[data-add]').onclick = async () => {
-    try { const id = await rpc('room_post_new', { p_folder: f.id, p_kind: kind }); location.hash = `#/room/${roomId}/${EDITOR_KINDS.includes(kind) ? 'd' : 'p'}/${id}/edit`; } catch (e) { toast(errMsg(e), 'error'); }
+  const btns = canEdit ? `<button type="button" class="btn primary" data-add>${icon('plus', 18)} 이 폴더에 ${esc(t.label)} 추가</button>
+    <button type="button" class="btn ghost" data-imp>${icon('download', 18)} 내 글 불러오기</button>` : '';
+  // 개인 페어 폴더의 문서 카드와 같은 모양
+  const card = (p) => {
+    const locked = p.visibility === 'password' && !p.mine;
+    return `<a class="card item-card" href="#/room/${esc(roomId)}/${EDITOR_KINDS.includes(kind) ? 'd' : 'p'}/${esc(p.id)}">
+      ${p.thumb ? `<div class="thumb" ${bgAttrs(p.thumb)}></div>` : `<div class="thumb ph">${icon(locked ? 'lock' : t.icon, 28)}</div>`}
+      <div class="ic-body">
+        <div class="ic-top">${VIS[p.visibility] && p.visibility !== 'public' ? `<span class="type-tag">${icon(VIS[p.visibility][0], 13)} ${VIS[p.visibility][1]}</span>` : ''}${p.imported ? `<span class="type-tag" title="개인 작업실에서 복사해 온 글">${icon('download', 13)} 불러옴</span>` : ''}${p.edit_mode === 'members' && p.can_edit ? `<span class="type-tag">${icon('users', 13)} 함께 편집</span>` : ''}</div>
+        <h4>${esc(p.title || '제목 없음')}</h4>
+        <p>${esc(p.summary || '')}</p>
+        <div class="ic-foot"><span class="muted">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)}</span></div>
+      </div>
+    </a>`;
   };
-  body.querySelector('[data-imp]').onclick = async () => { if (await importDialog(roomId, f, kind)) reload(); };
+  body.innerHTML = list.length ? `${btns ? `<div class="toolbar-row">${btns}</div>` : ''}<div class="grid">${list.map(card).join('')}</div>`
+    : emptyState(t.icon, `이 폴더에 ${t.label}이(가) 없어요`, canEdit ? t.desc : '폴더를 만든 사람만 글을 추가할 수 있어요.', btns);
+  body.querySelector('[data-add]')?.addEventListener('click', async () => {
+    try { const id = await rpc('room_post_new', { p_folder: f.id, p_kind: kind }); location.hash = `#/room/${roomId}/${EDITOR_KINDS.includes(kind) ? 'd' : 'p'}/${id}/edit`; } catch (e) { toast(errMsg(e), 'error'); }
+  });
+  body.querySelector('[data-imp]')?.addEventListener('click', async () => { if (await importDialog(roomId, f, kind)) reload(); });
 }
 
 // ---------------- 개인 작업실 글 → 작업실 글 (꾸민 글 형식) ----------------
@@ -357,7 +376,7 @@ export async function importDialog(roomId, f, kind) {
         <div class="seg" id="ri-type"><button type="button" data-t="all" class="${typeF === 'all' ? 'on' : ''}">전체</button>${IMPORT_TYPES.filter((t) => items.some((i) => i.type === t)).map((t) => `<button type="button" data-t="${t}" class="${typeF === t ? 'on' : ''}">${esc(TYPES[t].label)}</button>`).join('')}</div></div>
       <div class="ri-list" id="ri-list"></div>
       ${visOptions}
-      <label class="check"><input type="checkbox" id="ri-photo" checked><span>글에 들어 있는 사진은 이 폴더의 <b>사진</b> 탭에 함께 복사하기</span></label>
+      <label class="check"><input type="checkbox" id="ri-photo" checked><span>글에 들어 있는 사진은 작업실 <b>사진</b> 탭에도 함께 복사하기</span></label>
       <p class="muted small">캐릭터·세계관·연성은 원래 에디터 모양 그대로 복사돼요(사진 포함). 플롯·썰·메모는 글 내용만 옮겨져요. 글은 원래 종류 탭으로 들어가요.</p>
     </div>`,
     actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
@@ -390,8 +409,8 @@ export async function importDialog(roomId, f, kind) {
   const chosen = items.filter((i) => picked.has(i.id));
   toast(chosen.length > 1 ? `글 ${chosen.length}개를 불러오는 중…` : '불러오는 중…');
   const { made, photos } = await importItems(roomId, f.id, chosen, v, new Map());
-  if (photos.length) await f.room.update((dd) => ({ ...dd, photos: [...photos, ...(dd.photos || [])] }));
-  if (made) toast(`글 ${made}개를 불러왔어요${photos.length ? ` (사진 ${photos.length}장은 사진 탭에)` : ''}`, 'ok');
+  if (photos.length) await addRoomPhotos(roomId, photos);
+  if (made) toast(`글 ${made}개를 불러왔어요${photos.length ? ` (사진 ${photos.length}장은 작업실 사진 탭에)` : ''}`, 'ok');
   return made;
 }
 
@@ -405,12 +424,12 @@ export async function importFolderDialog(roomId) {
     title: '내 페어 폴더 불러오기',
     wide: true,
     body: `<div class="form">
-      <p class="muted small">${icon('copy', 13)} 고른 폴더의 <b>복사본</b>을 이 작업실에 만들어요. 폴더 이름·멤버·색, 폴더 안의 캐릭터·세계관·연성·플롯·썰·메모, 모은 사진이 함께 복사돼요. 개인 작업실의 원본은 그대로예요.</p>
+      <p class="muted small">${icon('copy', 13)} 고른 폴더의 <b>복사본</b>을 이 작업실에 만들어요. 폴더 이름·멤버·색, 폴더 안의 캐릭터·세계관·연성·플롯·썰·메모, 모은 사진(작업실 사진 탭으로)이 함께 복사돼요. 개인 작업실의 원본은 그대로예요.</p>
       <div class="ri-list" id="rf-list">${folders.map((fo, i) => `<label class="ri-row"><input type="radio" name="rf-pick" value="${esc(fo.id)}" ${i ? '' : 'checked'}>
         <span class="fpick-ic">${folderIcon(fo.data)}</span><b>${esc(fo.data.title || '폴더')}</b><span class="muted small">글 ${count(fo)} · 사진 ${(fo.data.photos || []).length}</span></label>`).join('')}</div>
       ${visOptions}
       <label class="check"><input type="checkbox" id="rf-docs" checked><span>폴더 안의 글도 함께 복사하기</span></label>
-      <label class="check"><input type="checkbox" id="ri-photo" checked><span>글에 들어 있는 사진도 <b>사진</b> 탭에 함께 복사하기</span></label>
+      <label class="check"><input type="checkbox" id="ri-photo" checked><span>글에 들어 있는 사진도 작업실 <b>사진</b> 탭에 함께 복사하기</span></label>
       <p class="muted small">캐릭터·세계관·연성은 원래 모양 그대로 복사되고, 플롯·썰·메모는 글 내용이 옮겨져요. 페어틀·커미션·개인 댓글은 복사되지 않아요. 사진은 작업실 사진 공간(50MB)을 써요.</p>
     </div>`,
     actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
@@ -430,7 +449,8 @@ export async function importFolderDialog(roomId) {
       members: membersOf(d), photos: d.photos || [],
     }, new Map()); // 폴더 사진은 문서 속 사진과 따로 복사
   } catch { toast('사진을 복사하지 못했어요', 'error'); return null; }
-  data.photos = (data.photos || []).filter((p) => p.src);
+  const folderPhotos = (data.photos || []).filter((p) => p.src).map((p) => ({ ...p, cap: p.cap || data.title }));
+  delete data.photos;
   let id;
   try { id = await rpc('room_pfolder_create', { p_room: roomId, p_data: data }); } catch (e) { toast(errMsg(e), 'error'); return null; }
   let made = 0;
@@ -439,11 +459,56 @@ export async function importFolderDialog(roomId) {
     const items = inFolder(src.id).filter((i) => IMPORT_TYPES.includes(i.type));
     const r = await importItems(roomId, id, items, v, memo);
     made = r.made; extra = r.photos;
-    if (extra.length) {
-      const f = folderObj(roomId, { id, data });
-      await f.room.update((dd) => ({ ...dd, photos: [...(dd.photos || []), ...extra] }));
-    }
   }
+  if (folderPhotos.length || extra.length) await addRoomPhotos(roomId, [...folderPhotos, ...extra]);
   toast(`'${data.title}' 폴더를 불러왔어요${made ? ` (글 ${made}개)` : ''}`, 'ok');
   return id;
+}
+
+// ---------------- 작업실 공동 사진 탭 ----------------
+// 개인 페어 폴더의 사진 화면(folder-extras.js)을 그대로 쓰고, 저장만 작업실 공동 사진으로
+async function addRoomPhotos(roomId, photos) {
+  try {
+    const r = await rpc('room_photos_get', { p_room: roomId });
+    await rpc('room_photos_set', { p_room: roomId, p_photos: [...photos, ...(r?.photos || [])] });
+  } catch (e) { toast('사진을 작업실 사진 탭에 넣지 못했어요', 'error'); }
+}
+
+export async function renderRoomPhotos(body, room, ctx) {
+  body.innerHTML = '<p class="muted">불러오는 중…</p>';
+  let r;
+  try { r = await rpc('room_photos_get', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '사진을 불러오지 못했어요', errMsg(e)); return; }
+  if (!ctx.alive) return;
+  const f = { id: room.id, type: 'folder', data: { title: room.name, color: room.color, photos: r.photos || [] } };
+  let sent = roomRefs(f.data.photos);
+  let busy = Promise.resolve();
+  const send = () => {
+    busy = busy.then(async () => {
+      try { await rpc('room_photos_set', { p_room: room.id, p_photos: f.data.photos || [] }); } catch (e) { toast(errMsg(e), 'error'); return; }
+      const now = roomRefs(f.data.photos);
+      const gone = [...sent].filter((x) => !now.has(x));
+      sent = now;
+      if (gone.length) removeRoomImages(gone).catch(() => {});
+    });
+    return busy;
+  };
+  const later = debounce(send, 900);
+  let dirty = false;
+  f.room = {
+    id: room.id,
+    href: (tab) => `#/room/${room.id}?tab=${tab}`,
+    update(patch, { silent = false } = {}) {
+      const before = JSON.stringify(f.data.photos || []);
+      const base = JSON.parse(JSON.stringify(f.data));
+      const next = typeof patch === 'function' ? patch(base) || base : { ...f.data, ...patch };
+      f.data = { ...f.data, photos: next.photos || [] };
+      if (JSON.stringify(f.data.photos) === before) return Promise.resolve();
+      dirty = true;
+      return silent ? later() : send();
+    },
+    saveImage: (file, kind) => saveRoomImage(room.id, file, kind),
+    flush: () => (dirty ? send() : Promise.resolve()),
+  };
+  ctx.flush = f.room.flush;
+  renderPhotos(body, f, () => renderPhotos(body, f));
 }
