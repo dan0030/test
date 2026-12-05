@@ -431,7 +431,11 @@
       }
     });
 
-    /* 표: 둥근 테두리 래퍼 + 칸 선 */
+    /* 표를 지우고 남은 빈 래퍼는 없앤다 (예전에는 테두리만 남아 선처럼 보였다) */
+    Array.prototype.slice.call(box.querySelectorAll('[data-nw=tablewrap]')).forEach(function (w) {
+      if (!w.querySelector('table')) w.parentNode.removeChild(w);
+    });
+    /* 표: 가로 스크롤용 래퍼 + 칸 선 (래퍼에는 테두리를 두지 않는다) */
     Array.prototype.slice.call(box.querySelectorAll('table')).forEach(function (tb) {
       defaults(tb, 'width:100%;border-collapse:collapse;background:' + BASE.white + ';font-size:.97em;line-height:1.6;margin:0;');
       Array.prototype.slice.call(tb.querySelectorAll('th')).forEach(function (c) {
@@ -448,7 +452,10 @@
         tb.parentNode.insertBefore(w, tb);
         w.appendChild(tb);
       }
-      defaults(tb.parentNode, 'margin:1em 0 1.3em;border:1px solid ' + BASE.line2 + ';border-radius:6px;overflow:hidden;overflow-x:auto;');
+      var wrap = tb.parentNode;
+      defaults(wrap, 'margin:1em 0 1.3em;overflow-x:auto;');
+      ['border', 'border-radius', 'overflow'].forEach(function (k) { wrap.style.removeProperty(k); });
+      wrap.style.overflowX = 'auto';
     });
 
     return box.innerHTML;
