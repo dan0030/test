@@ -111,7 +111,7 @@ store.roomHook = {
   },
   async remove(it) {
     clearTimeout(it.room.timer);
-    try { await rpc('room_post_delete', { p_post: it.id }); } catch { toast('작업실 문서를 지우지 못했어요', 'error'); }
+    try { await rpc('room_post_delete', { p_post: it.id }); store.roomGone?.({ post: it.id }); } catch { toast('작업실 문서를 지우지 못했어요', 'error'); }
     try { sessionStorage.removeItem(MAP_KEY(it.id)); } catch { /* noop */ }
   },
 };

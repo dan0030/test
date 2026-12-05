@@ -200,12 +200,60 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
       </div>
     </a>`;
   };
+  if (kind === 'memo') return memoTab(body, roomId, f, list, canEdit, reload);
   body.innerHTML = list.length ? `${btns ? `<div class="toolbar-row">${btns}</div>` : ''}<div class="grid">${list.map(card).join('')}</div>`
     : emptyState(t.icon, `이 폴더에 ${t.label}이(가) 없어요`, canEdit ? t.desc : '폴더를 만든 사람만 글을 추가할 수 있어요.', btns);
   body.querySelector('[data-add]')?.addEventListener('click', async () => {
     try { const id = await rpc('room_post_new', { p_folder: f.id, p_kind: kind }); location.hash = `#/room/${roomId}/${EDITOR_KINDS.includes(kind) ? 'd' : 'p'}/${id}/edit`; } catch (e) { toast(errMsg(e), 'error'); }
   });
   body.querySelector('[data-imp]')?.addEventListener('click', async () => { if (await importDialog(roomId, f, kind)) reload(); });
+}
+
+// 메모: 개인 페어 폴더의 메모 탭과 같은 포스트잇 모양 (색은 글마다 정해진 색)
+const MEMO_COLORS = ['#fff7c2', '#ffe0e6', '#dff5d8', '#dbeeff', '#ece2ff', '#ffe6cc', '#f1f1f1'];
+const memoColor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) | 0; return MEMO_COLORS[Math.abs(h) % MEMO_COLORS.length]; };
+const isTouch = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
+function memoTab(body, roomId, f, list, canEdit, reload) {
+  const note = (p) => {
+    const locked = p.visibility === 'password' && !p.mine;
+    const title = p.title || '';
+    const sum = p.summary || '';
+    // 빠른 메모는 첫 줄이 제목이라 본문 앞부분과 겹치면 한 번만 보여 줌
+    const rest = title && sum.startsWith(title) ? sum.slice(title.length).trim() : sum;
+    return `<a class="memo room-memo" style="background:${memoColor(p.id)}" href="#/room/${esc(roomId)}/p/${esc(p.id)}">
+      <div class="memo-top">${locked ? icon('lock', 14) : VIS[p.visibility] && p.visibility !== 'public' ? icon(VIS[p.visibility][0], 14) : ''}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)}</span></div>
+      <div class="memo-text">${title ? `${esc(title)}${rest ? '<br>' : ''}` : ''}${esc(rest).replace(/\n/g, '<br>')}${!title && !rest ? '<span class="muted">빈 메모</span>' : ''}</div>
+    </a>`;
+  };
+  body.innerHTML = `${canEdit ? `<div class="memo-quick">
+      ${icon('pen-line', 18)}
+      <textarea id="rmq" rows="1" placeholder="${isTouch() ? '빠른 메모를 적고 추가를 눌러요' : '빠른 메모: 쓰고 Enter (줄바꿈은 Shift+Enter)'}"></textarea>
+      <button type="button" class="btn primary sm" id="rmq-add">${icon('plus', 16)}<span>추가</span></button>
+      <button type="button" class="btn ghost sm" data-imp title="내 개인 작업실 메모 불러오기">${icon('download', 16)}<span class="hide-m">내 메모 불러오기</span></button>
+    </div>` : ''}
+    ${list.length ? `<div class="memo-grid">${list.map(note).join('')}</div>`
+    : emptyState('sticky-note', '이 폴더에 메모가 없어요', canEdit ? '위 입력칸에 바로 적어보세요.' : '폴더를 만든 사람만 메모를 추가할 수 있어요.')}`;
+  const ta = body.querySelector('#rmq');
+  if (ta) {
+    let busy = false;
+    const add = async () => {
+      const v = ta.value.trim(); if (!v || busy) return;
+      busy = true;
+      try {
+        const id = await rpc('room_post_new', { p_folder: f.id, p_kind: 'memo' });
+        const title = v.split('\n')[0].slice(0, 60);
+        const html = esc(v).replace(/\n/g, '<br>');
+        await rpc('room_post_save', { p_room: roomId, p_post: id, p_title: title, p_html: html, p_chars: v.length, p_version: null, p_pw: null, p_force: true });
+        toast('메모를 추가했어요', 'ok');
+        await reload();
+        body.querySelector('#rmq')?.focus();
+      } catch (e) { toast(errMsg(e), 'error'); } finally { busy = false; }
+    };
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isTouch()) { e.preventDefault(); add(); } });
+    ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, ta.scrollHeight)}px`; });
+    body.querySelector('#rmq-add').addEventListener('click', add);
+  }
+  body.querySelector('[data-imp]')?.addEventListener('click', async () => { if (await importDialog(roomId, f, 'memo')) reload(); });
 }
 
 // ---------------- 개인 작업실 글 → 작업실 글 (꾸민 글 형식) ----------------
