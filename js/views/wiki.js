@@ -965,7 +965,8 @@ export function renderEdit(root, id) {
       return openColorPopover(b, td.style.background, (c) => { if (c && c !== 'transparent') td.style.background = c; else td.style.removeProperty('background'); syncActive(); }, { auto: true });
     } else if (op === 'del') {
       if (!(await confirmBox('이 표를 삭제할까요?', '삭제', true))) return;
-      tb.remove(); syncBlocks(); return;
+      const wrap = tb.parentElement?.getAttribute('data-nw') === 'tablewrap' ? tb.parentElement : null;
+      (wrap || tb).remove(); window.NWTables?.clearSelection(); tbar.hidden = true; syncBlocks(); return;
     }
     syncActive();
   });
