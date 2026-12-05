@@ -648,6 +648,7 @@ export function renderEdit(root, id) {
     </div>
     ${!it.data.tplDraft && isBlank(model) ? `<div class="tpl-draft" id="blank-tip">${icon('file', 16)}<span>백지에서 시작해요. 바로 써도 되고, <b>위키 형식</b>이나 <b>일반 캐릭터 소개</b> 같은 양식을 골라 시작할 수도 있어요.</span><button class="btn primary sm" id="apply-tpl">${icon('layout-template', 15)}<span>양식 고르기</span></button></div>` : ''}
     ${it.data.tplDraft ? `<div class="tpl-draft">${icon('layout-template', 16)}<span>새 양식을 만드는 중이에요. 항목 이름·챕터·디자인을 꾸민 뒤 <b>양식으로 저장</b>을 누르세요. 저장하면 이 초안 문서는 지울 수 있어요.</span><button class="btn primary sm" id="as-tpl2">${icon('check', 15)}<span>양식으로 저장</span></button></div>` : ''}
+    <div class="nw-bars" id="nw-bars">
     <div class="nw-fbar" role="toolbar" aria-label="위키 서식 도구">
       <div class="tb-group">${TB('undo', 'undo-2', '되돌리기')}${TB('redo', 'redo-2', '다시 실행')}</div>
       <div class="tb-group">${TB('bold', 'bold', '굵게')}${TB('italic', 'italic', '기울임')}${TB('underline', 'underline', '밑줄')}${TB('strike', 'strikethrough', '취소선')}${TB('sup', 'superscript', '위 첨자')}${TB('sub', 'subscript', '아래 첨자')}</div>
@@ -661,7 +662,8 @@ export function renderEdit(root, id) {
     <div class="nw-tbar" id="nw-tbar" hidden>
       <span class="muted small">${icon('table', 14)} 표 편집</span>
       ${[['row+', '행 추가'], ['row-', '행 삭제'], ['col+', '열 추가'], ['col-', '열 삭제'], ['head', '제목 행'], ['bg', '칸 배경'], ['merge', '셀 병합'], ['split', '병합 해제'], ['del', '표 삭제']].map(([k, n]) => `<button type="button" class="btn ghost sm ${k === 'del' ? 'danger' : ''}" data-tbl="${k}">${n}</button>`).join('')}
-      <span class="muted small hide-m">Shift+클릭으로 여러 칸 선택</span>
+      <span class="muted small hide-m">끌어서(또는 Shift+클릭) 여러 칸 선택</span>
+    </div>
     </div>
     <div class="studio">
       <aside class="st-side" id="st-side">
@@ -937,6 +939,9 @@ export function renderEdit(root, id) {
 
   // 표 편집 도구 표시
   const tbar = root.querySelector('#nw-tbar');
+  // 서식 막대·표 편집 막대는 함께 화면 위에 붙어 있으니, 옆 설정 패널이 그 아래로 오게 높이를 알려 준다
+  const bars = root.querySelector('#nw-bars');
+  if (bars && window.ResizeObserver) new ResizeObserver(() => root.style.setProperty('--nw-bars-h', `${bars.offsetHeight}px`)).observe(bars);
   const onSel = () => {
     const s = window.getSelection();
     if (!s.rangeCount) return;
