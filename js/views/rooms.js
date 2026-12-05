@@ -11,6 +11,7 @@ import { removeRoomFolder } from '../images.js';
 import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos } from './room-folder.js';
 import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
 import { renderRoomWishes } from './room-wishes.js';
+import { rpc, prefetchRoom, rememberRoom, recalledRoom, forgetRoom } from './room-rpc.js';
 
 const sb = () => store.sb;
 const cloud = () => store.mode === 'cloud' && !!sb();
@@ -46,11 +47,6 @@ const ERR = {
   room_chat_no_peer: '이 참여자에게는 메시지를 보낼 수 없어요.',
 };
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
-async function rpc(fn, args) {
-  const { data, error } = await sb().rpc(fn, args);
-  if (error) throw error;
-  return data;
-}
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dayDiff = (s) => Math.round((new Date(`${s}T12:00:00`) - new Date(`${today()}T12:00:00`)) / 86400000);
@@ -156,11 +152,10 @@ export function renderRoom(root, parts, q) {
   if (parts[2] === 'p') { renderPostView(root, id, parts[3]); return null; }
   const tab = TABS.some(([k]) => k === q.get('tab')) ? q.get('tab') : 'folders';
   const ctx = { alive: true, timers: [] };
-  root.innerHTML = '<p class="muted">불러오는 중…</p>';
-  (async () => {
-    let room;
-    try { room = await rpc('room_get', { p_room: id }); } catch (e) { if (ctx.alive) root.innerHTML = emptyState('door-closed', '작업실을 열 수 없어요', errMsg(e), `<a class="btn primary" href="#/rooms">작업실 목록</a>`); return; }
-    if (!ctx.alive) return;
+  let shown = null; // 지금 화면에 그린 작업실 정보 (JSON)
+  const draw = (room) => {
+    shown = JSON.stringify(room);
+    rememberRoom(room);
     root.innerHTML = `
       <header class="room-hero card" ${swatch(room.color)}>
         <a class="btn ghost sm" href="#/rooms">${icon('arrow-left', 16)}<span>작업실 목록</span></a>
@@ -179,6 +174,28 @@ export function renderRoom(root, parts, q) {
     if (tab === 'todo') tabTodo(body, room, ctx, q);
     if (tab === 'chat') tabChat(body, room, ctx, q);
     if (tab === 'members') tabMembers(body, room, redraw);
+  };
+  // 이 작업실을 방금 봤다면 머리말과 탭을 바로 그리고, 작업실 정보는 뒤에서 새로 받아 바뀐 경우에만 다시 그림
+  const known = recalledRoom(id);
+  // 작업실 정보와 함께 모든 탭 자료를 미리 받아 둬서 탭을 옮길 때 바로 보이게
+  prefetchRoom(id, today());
+  if (known) draw(known); else root.innerHTML = '<p class="muted">불러오는 중…</p>';
+  (async () => {
+    let room;
+    try { room = await rpc('room_get', { p_room: id }, { fresh: !!known }); } catch (e) {
+      if (!ctx.alive) return;
+      const m = e?.message || '';
+      // 이미 그린 화면은 연결 문제일 땐 그대로 두고, 작업실에서 나가졌을 때만 안내
+      if (known && !/room_not_member|room_not_found/.test(m)) return;
+      forgetRoom(id);
+      root.innerHTML = emptyState('door-closed', '작업실을 열 수 없어요', errMsg(e), `<a class="btn primary" href="#/rooms">작업실 목록</a>`);
+      return;
+    }
+    if (!ctx.alive) return;
+    if (JSON.stringify(room) !== shown) {
+      if (known) { ctx.timers.forEach(clearInterval); ctx.timers.length = 0; try { ctx.flush?.(); } catch { /* noop */ } }
+      draw(room);
+    } else rememberRoom(room);
   })();
   return { cleanup: () => { ctx.alive = false; ctx.timers.forEach(clearInterval); try { ctx.flush?.(); } catch { /* noop */ } } };
 }
