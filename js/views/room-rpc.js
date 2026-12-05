@@ -7,7 +7,7 @@ const TTL = 30 * 1000;
 // 결과를 기억해도 되는 읽기 함수 (채팅·비밀번호 글처럼 매번 새로 받아야 하는 것은 제외)
 const READS = new Set(['room_get', 'room_pfolders', 'room_pfolder_get', 'room_posts', 'room_wishes', 'room_photos_get', 'room_deadlines', 'room_todos']);
 // 서버에서 아무것도 바꾸지 않는 함수 (캐시를 비우지 않음)
-const PURE = new Set(['my_rooms', 'room_chat_new', 'room_chat_reads', 'room_chat_mutes', 'room_chat_since', 'room_chat_before', 'room_dm_list', 'room_post_get', 'room_img_used', 'my_usage']);
+const PURE = new Set(['my_rooms', 'room_comments', 'room_chat_new', 'room_chat_reads', 'room_chat_mutes', 'room_chat_since', 'room_chat_before', 'room_dm_list', 'room_post_get', 'room_img_used', 'my_usage']);
 const cache = new Map(); // key → { at, p }
 
 const keyOf = (fn, args) => `${fn}:${JSON.stringify(args || {})}`;
