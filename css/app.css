@@ -495,6 +495,20 @@ a.memo.room-memo { text-decoration: none; }
 .cm-text.done { text-decoration: line-through; color: var(--sub); }
 .cm-act { display: flex; gap: 12px; }
 .cm-new { display: flex; gap: 8px; align-items: flex-end; }
+.room-comments .rc-head { display: flex; align-items: center; gap: 8px; }
+.rc-list { display: grid; gap: 10px; margin: 12px 0; }
+.rc-thread { display: grid; gap: 6px; }
+.rc-item { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+.rc-item.reply, .rc-new.reply { margin-left: 28px; border-left: 3px solid var(--line); }
+.rc-item.gone { padding: 8px 12px; }
+.rc-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rc-text { margin: 4px 0; word-break: break-word; }
+.rc-act { display: flex; gap: 12px; }
+.rc-new { display: flex; gap: 8px; align-items: flex-end; }
+.rc-new textarea { flex: 1; }
+.rc-off { display: flex; align-items: center; gap: 6px; color: var(--sub); background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin: 0; }
+.rdoc-comments { max-width: 900px; margin: 0 auto 40px; }
+.rc-fab { position: fixed; right: 20px; bottom: 20px; z-index: 30; box-shadow: 0 4px 14px rgba(0,0,0,.15); border-radius: 999px; }
 
 /* ---------- 도구 ---------- */
 .count-tool { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }

@@ -26,6 +26,7 @@ import * as Trpg from './views/trpg.js';
 import * as Rooms from './views/rooms.js';
 import * as RoomDocs from './views/room-docs.js';
 import * as RoomLink from './views/room-link.js';
+import * as RoomComments from './views/room-comments.js';
 
 const app = document.getElementById('app');
 let sb = null;
@@ -724,6 +725,16 @@ function route() {
     view.innerHTML = `<div class="center-box">${icon('bug', 36)}<h2>화면을 그리다 문제가 생겼어요</h2><p class="muted">${esc(e.message)}</p><a class="btn primary" href="#/">홈으로</a></div>`;
   }
   if (r && r.cleanup) cleanup = r.cleanup;
+  // 공동작업실 문서: 아래에 참여자 모두가 보는 코멘트 (편집 화면 제외, 연성 읽기는 버튼으로)
+  if (rit?.room && view.isConnected) {
+    const rc = { post: rit.id, pw: rit.room.pw || null };
+    if (parts[0] === 'read') RoomComments.roomCommentsButton(view, rc);
+    else if (parts[0] === 's' || (parts[0] === 'w' && parts[2] !== 'edit')) {
+      const box = document.createElement('div'); box.className = 'rdoc-comments';
+      view.appendChild(box);
+      RoomComments.mountRoomComments(box, rc);
+    }
+  }
   const titles = { w: get(parts[1])?.data.title, s: get(parts[1])?.data.title, p: get(parts[1])?.data.title, read: get(parts[1])?.data.title, ssul: get(parts[1])?.data.title };
   document.title = `${titles[parts[0]] ? `${titles[parts[0]]} · ` : ''}O-note`;
 }

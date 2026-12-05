@@ -188,6 +188,7 @@ export function bindBookmark(root, it) {
 
 // 댓글(나만 보는 코멘트) 패널
 export function commentsPanel(it, anchorLabel = '') {
+  if (it.room) return ''; // 공동작업실 문서는 참여자 모두가 보는 코멘트(room-comments.js)를 따로 붙임
   const list = it.data.comments || [];
   return `<section class="comments" data-cm="${it.id}">
     <h4>${icon('message-square', 16)} 코멘트 <span class="muted">${list.length}</span></h4>

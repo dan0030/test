@@ -13,6 +13,7 @@ import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos } from './roo
 import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
 import { renderRoomWishes } from './room-wishes.js';
 import { dropPostLinks, dropRoomLinks, dropMissingRooms } from './room-link.js';
+import { mountRoomComments } from './room-comments.js';
 import { rpc, prefetchRoom, rememberRoom, recalledRoom, forgetRoom } from './room-rpc.js';
 
 const sb = () => store.sb;
@@ -306,7 +307,9 @@ async function renderPostView(root, roomId, postId) {
       <h1>${esc(p.title || '제목 없는 글')}</h1>
       <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)} ${esc(p.updated_by)} 수정</span></p>
       <div class="room-text">${cleanInlineHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
-    </article>`;
+    </article>
+    <div id="pv-comments"></div>`;
+  mountRoomComments(root.querySelector('#pv-comments'), { post: p.id, pw: pwMemo.get(p.id) || null });
   root.querySelector('#pv-del')?.addEventListener('click', () => deletePost(roomId, p));
 }
 
