@@ -1452,6 +1452,18 @@ button.seg-a { border: 0; background: none; cursor: pointer; font: inherit; }
 .td-row.done .td-t { text-decoration: line-through; color: var(--sub); }
 .td-add { display: flex; gap: 6px; margin-top: 8px; }
 .td-add .input { flex: 1; min-width: 0; }
+.td-add-wrap { margin-top: 8px; display: grid; gap: 6px; }
+.td-add-wrap .td-add { margin-top: 0; }
+.td-add-wrap p { margin: 0; }
+.td-rep-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.td-dows { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.td-dow { position: relative; cursor: pointer; }
+.td-dow input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.td-dow span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); font-size: 12px; color: var(--sub); }
+.td-dow input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.td-dow input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+#td-rep.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.td-rep { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--accent); white-space: nowrap; vertical-align: 1px; }
 .chat { display: flex; flex-direction: column; height: min(68vh, 640px); overflow: hidden; }
 .chat-log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; }
 .chat-more { align-self: center; margin-bottom: 8px; }
