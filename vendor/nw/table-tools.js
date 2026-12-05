@@ -15,6 +15,11 @@
   var active = null;
   var installedRoots = [];
   var SELECTED = 'nw-cell-selected';
+  var DRAGGING = 'nw-cell-dragging';
+  var LONG_PRESS = 350;   /* ms: 손가락을 이만큼 가만히 누르고 있어야 칸 선택이 시작된다 */
+  var SLOP = 10;          /* px: 그 전에 이보다 많이 움직이면 평소처럼 스크롤로 본다 */
+  var touch = null;       /* 터치로 칸을 끌어 고르는 중인 상태 */
+  var mouse = null;       /* 마우스로 칸을 끌어 고르는 중인 상태 */
   var ACTIONS = ['merge', 'split', 'row+', 'row-', 'col+', 'col-'];
 
   function array(list) { return Array.prototype.slice.call(list || []); }
@@ -195,16 +200,129 @@
     } else {
       anchor = cell;
       paint([cell]);
+      startMouseDrag(cell);
     }
   }
+  /* ----- 끌어서 여러 칸 고르기 -----
+   * 터치: 칸을 잠깐(0.35초) 누르고 있다가 끌면 칸 선택. 바로 쓸어 넘기면 평소처럼 스크롤.
+   * 마우스: 누른 채 다른 칸으로 넘어가면 그때부터 칸 선택 (한 칸 안의 글자 선택은 그대로). */
+  function cellAt(x, y, table) {
+    var cell = cellOf(global.document.elementFromPoint(x, y));
+    return cell && tableOf(cell) === table ? cell : null;
+  }
+  function dropNativeSelection() {
+    var selection = global.getSelection();
+    if (selection && selection.rangeCount) selection.removeAllRanges();
+  }
+  function finishDrag(start, last) {
+    var keep = selected.slice();
+    focusCell(last);
+    paint(keep);
+    anchor = start;
+  }
+  function stopDragging(table) {
+    table.classList.remove(DRAGGING);
+    if (!table.className) table.removeAttribute('class');
+  }
+  function cancelTouch() {
+    if (!touch) return;
+    clearTimeout(touch.timer);
+    stopDragging(touch.table);
+    touch = null;
+  }
+  function onTouchStart(event) {
+    cancelTouch();
+    if (event.touches.length !== 1) return;
+    var cell = cellOf(event.target);
+    var table = tableOf(cell);
+    if (!cell || !rootEl.contains(cell) || !editableTable(table)) return;
+    var point = event.touches[0];
+    var state = { start: cell, last: cell, table: table, x: point.clientX, y: point.clientY, on: false };
+    state.timer = setTimeout(function () {
+      if (touch !== state) return;
+      state.on = true;
+      table.classList.add(DRAGGING);
+      dropNativeSelection();
+      anchor = active = cell;
+      paint([cell]);
+      if (global.navigator && global.navigator.vibrate) { try { global.navigator.vibrate(8); } catch (e) { /* 무시 */ } }
+    }, LONG_PRESS);
+    touch = state;
+  }
+  function onTouchMove(event) {
+    if (!touch) return;
+    var point = event.touches[0];
+    if (!touch.on) {
+      if (event.touches.length !== 1 || Math.abs(point.clientX - touch.x) > SLOP || Math.abs(point.clientY - touch.y) > SLOP) cancelTouch();
+      return;
+    }
+    if (event.cancelable) event.preventDefault();   /* 칸을 고르는 동안은 화면이 스크롤되지 않게 */
+    dropNativeSelection();
+    var cell = cellAt(point.clientX, point.clientY, touch.table);
+    if (cell && cell !== touch.last) {
+      touch.last = cell;
+      selectRange(touch.start, cell);
+    }
+  }
+  function onTouchEnd(event) {
+    if (!touch) return;
+    var state = touch;
+    cancelTouch();
+    if (!state.on || !state.start.isConnected) return;
+    if (event.cancelable) event.preventDefault();   /* 뒤따르는 가짜 mousedown·click 이 선택을 지우지 않게 */
+    if (event.type === 'touchcancel') return;
+    finishDrag(state.start, state.last);
+  }
+  function onContextMenu(event) {
+    /* 길게 눌러 칸을 고르는 중에는 복사·붙여넣기 메뉴를 띄우지 않는다. */
+    if (touch && touch.on) event.preventDefault();
+  }
+  function onMouseMove(event) {
+    if (!mouse) return;
+    if (!(event.buttons & 1)) { onMouseUp(); return; }
+    var cell = cellAt(event.clientX, event.clientY, mouse.table);
+    if (!cell) return;
+    if (!mouse.on) {
+      if (cell === mouse.start) return;
+      mouse.on = true;
+      mouse.table.classList.add(DRAGGING);
+    }
+    event.preventDefault();
+    dropNativeSelection();
+    if (cell !== mouse.last) {
+      mouse.last = cell;
+      selectRange(mouse.start, cell);
+    }
+  }
+  function onMouseUp() {
+    if (!mouse) return;
+    var state = mouse;
+    mouse = null;
+    global.document.removeEventListener('mousemove', onMouseMove, true);
+    global.document.removeEventListener('mouseup', onMouseUp, true);
+    stopDragging(state.table);
+    if (state.on && state.start.isConnected) finishDrag(state.start, state.last);
+  }
+  function startMouseDrag(cell) {
+    if (mouse) onMouseUp();
+    mouse = { start: cell, last: cell, table: tableOf(cell), on: false };
+    global.document.addEventListener('mousemove', onMouseMove, true);
+    global.document.addEventListener('mouseup', onMouseUp, true);
+  }
+
   function onKeyDown(event) {
     if (event.key === 'Escape') clear();
   }
 
+  function touchDevice() {
+    return !!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
+  }
   function merge(layout, current) {
     var cells = selected.filter(function (cell) { return cell.isConnected && tableOf(cell) === layout.table; });
     if (cells.length < 2) {
-      toast('Shift 키를 누른 채 첫 칸과 마지막 칸을 클릭해 병합할 영역을 선택하세요.');
+      toast(touchDevice()
+        ? '병합할 첫 칸을 길게 누른 채 마지막 칸까지 끌어서 선택하세요.'
+        : '병합할 칸들을 마우스로 끌어서 선택하세요. (Shift+클릭도 돼요)');
       return;
     }
     var entries = cells.map(function (cell) { return entryOf(layout, cell); }).filter(Boolean);
@@ -349,6 +467,11 @@
     if (installedRoots.indexOf(rootEl) < 0) {
       rootEl.addEventListener('mousedown', onMouseDown);
       rootEl.addEventListener('keydown', onKeyDown);
+      rootEl.addEventListener('touchstart', onTouchStart, { passive: true });
+      rootEl.addEventListener('touchmove', onTouchMove, { passive: false });
+      rootEl.addEventListener('touchend', onTouchEnd, { passive: false });
+      rootEl.addEventListener('touchcancel', onTouchEnd, { passive: false });
+      rootEl.addEventListener('contextmenu', onContextMenu);
       installedRoots.push(rootEl);
     }
     if (anchor && !anchor.isConnected) clear();
