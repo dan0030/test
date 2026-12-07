@@ -55,7 +55,7 @@ export function renderEdit(root, id, q) {
 
   root.innerHTML = `
     <div class="edit-head">
-      <a class="btn ghost sm" href="#/list/story">${icon('arrow-left', 16)}<span>목록</span></a>
+      <a class="btn ghost sm" href="${esc(it.room ? it.room.back : '#/list/story')}">${icon('arrow-left', 16)}<span>목록</span></a>
       <button class="btn ghost sm show-m" id="ch-toggle">${icon('panel-left', 16)}<span>회차</span></button>
       <span class="grow"></span>
       <a class="btn ghost sm" href="#/read/${it.id}?ch=${chId}">${icon('book-open-text', 16)}<span>E북 보기</span></a>

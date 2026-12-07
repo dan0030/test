@@ -503,12 +503,13 @@ a.memo.room-memo { text-decoration: none; }
 .rc-item.gone { padding: 8px 12px; }
 .rc-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .rc-text { margin: 4px 0; word-break: break-word; }
+.rc-to { color: var(--accent-ink); font-weight: 600; }
 .rc-act { display: flex; gap: 12px; }
 .rc-new { display: flex; gap: 8px; align-items: flex-end; }
 .rc-new textarea { flex: 1; }
 .rc-off { display: flex; align-items: center; gap: 6px; color: var(--sub); background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin: 0; }
 .rdoc-comments { max-width: 900px; margin: 0 auto 40px; }
-.rc-fab { position: fixed; right: 20px; bottom: 20px; z-index: 30; box-shadow: 0 4px 14px rgba(0,0,0,.15); border-radius: 999px; }
+.rc-fab { position: fixed; right: 16px; bottom: calc(52px + env(safe-area-inset-bottom)); z-index: 60; box-shadow: 0 4px 14px rgba(0,0,0,.15); border-radius: 999px; }
 
 /* ---------- 도구 ---------- */
 .count-tool { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }
@@ -654,6 +655,7 @@ a.memo.room-memo { text-decoration: none; }
   .modal.wide { width: 100%; }
   .set-grid { grid-template-columns: 1fr; }
   #toasts { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .rc-item.reply, .rc-new.reply { margin-left: 16px; }
 }
 @media (max-width: 420px) {
   .row2 { grid-template-columns: 1fr; }
