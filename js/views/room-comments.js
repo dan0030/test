@@ -1,4 +1,5 @@
-// 공동작업실 글 코멘트: 참여자 모두가 보고, 답글(한 단계)을 달 수 있음
+// 공동작업실 글 코멘트: 참여자 모두가 보고, 답글·답글의 답글을 계속 달 수 있음
+// (2단계 이상 답글도 1단계 답글과 같은 폭으로, 누구에게 단 답글인지 '@이름'으로 표시)
 // 글쓴이·작업실 주인은 그 글의 코멘트를 막을 수 있음 (이미 달린 코멘트는 그대로 보임)
 import { icon, esc, toast, timeAgo, confirmBox, modal } from '../ui.js';
 import { rpc } from './room-rpc.js';
@@ -16,14 +17,15 @@ const ERR = {
 const errText = (e) => { const m = e?.message || ''; const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
 const text = (s) => esc(s || '').replace(/\n/g, '<br>');
 
-function itemHTML(c, off, reply = false) {
+// to: 답글의 답글이면 누구에게 단 것인지 (이름)
+function itemHTML(c, off, reply = false, to = '') {
   if (c.deleted) return `<div class="rc-item gone ${reply ? 'reply' : ''}" data-c="${esc(c.id)}"><span class="muted small">${icon('message-square-x', 13)} 지운 코멘트예요</span></div>`;
   return `<div class="rc-item ${reply ? 'reply' : ''}" data-c="${esc(c.id)}">
     <div class="rc-meta"><b>${esc(c.author)}</b>${c.mine ? '<span class="muted small">(나)</span>' : ''}${c.is_post_author ? `<span class="chip">${icon('pen-line', 11)} 글쓴이</span>` : ''}
       <span class="muted small" title="${esc(new Date(c.at).toLocaleString('ko-KR'))}">${timeAgo(c.at)}${c.edited ? ' · 수정됨' : ''}</span></div>
-    <div class="rc-text">${text(c.body)}</div>
+    <div class="rc-text">${to ? `<span class="rc-to">@${esc(to)}</span> ` : ''}${text(c.body)}</div>
     <div class="rc-act">
-      ${!off && !reply ? `<button type="button" class="link" data-rc="reply">${icon('reply', 14)} 답글</button>` : ''}
+      ${!off ? `<button type="button" class="link" data-rc="reply">${icon('reply', 14)} 답글</button>` : ''}
       ${c.mine ? `<button type="button" class="link" data-rc="edit">${icon('pencil', 14)} 고치기</button>` : ''}
       ${c.can_del ? `<button type="button" class="link danger" data-rc="del">${icon('trash', 14)} 지우기</button>` : ''}
     </div>
@@ -45,14 +47,21 @@ export function mountRoomComments(box, { post, pw = null, onCount } = {}) {
     const d = st.data;
     if (!d) { box.innerHTML = `<section class="comments room-comments"><h4>${icon('messages-square', 16)} 코멘트</h4><p class="muted small">불러오는 중…</p></section>`; return; }
     const tops = d.items.filter((c) => !c.parent);
-    const replies = (id) => d.items.filter((c) => c.parent === id);
+    const kids = (id) => d.items.filter((c) => c.parent === id);
+    // 맨 위 코멘트 아래의 모든 답글을 단 순서대로 (깊이와 상관없이 같은 폭)
+    const flat = (id) => kids(id).flatMap((r) => [r, ...flat(r.id)]);
+    const byId = new Map(d.items.map((c) => [c.id, c]));
+    const replyHTML = (r, topId) => {
+      const par = r.parent !== topId ? byId.get(r.parent) : null;
+      return itemHTML(r, d.off, true, par ? (par.deleted ? '지운 코멘트' : par.author) : '');
+    };
     const n = d.items.filter((c) => !c.deleted).length;
     onCount?.(n);
     box.innerHTML = `<section class="comments room-comments">
       <div class="rc-head"><h4>${icon('messages-square', 16)} 코멘트 <span class="muted">${n}</span></h4><span class="grow"></span>
         ${d.can_lock ? `<button type="button" class="btn ghost sm" data-rc="lock" title="${d.off ? '다시 코멘트를 받아요' : '새 코멘트와 답글을 막아요. 이미 달린 코멘트는 남아요'}">${icon(d.off ? 'message-square' : 'message-square-off', 14)} 코멘트 ${d.off ? '열기' : '막기'}</button>` : ''}</div>
       <p class="muted small">작업실 참여자 모두에게 보여요.</p>
-      ${tops.length ? `<div class="rc-list">${tops.map((c) => `<div class="rc-thread">${itemHTML(c, d.off)}${replies(c.id).map((r) => itemHTML(r, d.off, true)).join('')}</div>`).join('')}</div>` : ''}
+      ${tops.length ? `<div class="rc-list">${tops.map((c) => `<div class="rc-thread">${itemHTML(c, d.off)}${flat(c.id).map((r) => replyHTML(r, c.id)).join('')}</div>`).join('')}</div>` : ''}
       ${d.off ? `<p class="rc-off">${icon('message-square-off', 15)} 이 글은 코멘트를 막아 두었어요.</p>` : newBox('코멘트 남기기 (Ctrl+Enter로 올리기)')}
     </section>`;
   };
@@ -83,9 +92,10 @@ export function mountRoomComments(box, { post, pw = null, onCount } = {}) {
     const c = item && st.data?.items.find((x) => x.id === item.dataset.c);
     if (kind === 'send') return send(b.closest('.rc-new'));
     if (kind === 'reply' && c) {
-      const thread = item.closest('.rc-thread');
-      let w = thread.querySelector(':scope > .rc-new');
-      if (!w) { thread.insertAdjacentHTML('beforeend', newBox(`${c.author}님에게 답글`, c.id)); w = thread.querySelector(':scope > .rc-new'); w.classList.add('reply'); }
+      // 답글 칸은 한 번에 하나만: 다른 코멘트의 답글 칸은 (비어 있으면) 닫고, 누른 코멘트 바로 아래에 엶
+      let w = item.nextElementSibling?.matches(`.rc-new[data-parent="${CSS.escape(c.id)}"]`) ? item.nextElementSibling : null;
+      box.querySelectorAll('.rc-new.reply').forEach((x) => { if (x !== w && !x.querySelector('textarea').value.trim()) x.remove(); });
+      if (!w) { item.insertAdjacentHTML('afterend', newBox(`${c.author}님에게 답글`, c.id)); w = item.nextElementSibling; w.classList.add('reply'); }
       w.querySelector('textarea').focus();
       return;
     }
