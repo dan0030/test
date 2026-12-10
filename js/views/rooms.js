@@ -1,6 +1,6 @@
 // 공동작업실: 여러 명이 함께 쓰는 작업실 (개인 작업실과 따로 저장됨)
 // - 작업실 주인이 만든 참여 코드로 들어옴. 참여자끼리만 내용이 보임
-// - 글: 공개 / 비공개(쓴 사람만) / 비밀번호, 편집: 쓴 사람만 / 참여자 모두
+// - 글: 공개 / 비공개(쓴 사람 + 폴더 관리자) / 비밀번호, 편집: 쓴 사람만 / 참여자 모두
 // - 마감 트래커 · 매일 투두 · 채팅
 // 데이터는 모두 서버 함수(RPC)로만 주고받음 (supabase/migration_rooms.sql)
 import { store } from '../store.js';
@@ -59,7 +59,7 @@ const dLabel = (n) => (n === 0 ? 'D-DAY' : n > 0 ? `D-${n}` : `D+${-n}`);
 const shortDay = (s) => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`;
 const dayText = (s) => { const d = new Date(`${s}T12:00:00`); return d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }); };
 const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
-const VIS = { public: ['globe', '공개', '참여자 모두 볼 수 있어요'], private: ['eye-off', '비공개', '나만 볼 수 있어요'], password: ['lock', '비밀번호', '비밀번호를 아는 참여자만 볼 수 있어요'] };
+const VIS = { public: ['globe', '공개', '참여자 모두 볼 수 있어요'], private: ['eye-off', '비공개', '나와 폴더 관리자만 볼 수 있어요'], password: ['lock', '비밀번호', '비밀번호를 아는 참여자만 볼 수 있어요'] };
 const visChip = (v) => `<span class="chip rv-${v}">${icon(VIS[v][0], 12)} ${VIS[v][1]}</span>`;
 const editChip = (m) => (m === 'members' ? `<span class="chip">${icon('users', 12)} 함께 편집</span>` : '');
 // 글 종류: 페어 폴더처럼 캐릭터·세계관·연성·플롯·썰·메모로 나눠 봄
@@ -398,7 +398,7 @@ export async function postSettings(p) {
       <div id="ps-pw-row" ${p.visibility === 'password' ? '' : 'hidden'}><label class="lbl" for="ps-pw">비밀번호 ${p.has_pw ? '(바꿀 때만 적기)' : ''}</label><input class="input" id="ps-pw" type="password" maxlength="64" autocomplete="new-password" placeholder="4자 이상"></div>
       <span class="lbl">누가 고칠 수 있나요?</span>
       <label class="radio-card"><input type="radio" name="ps-edit" value="author" ${p.edit_mode !== 'members' ? 'checked' : ''}><span>${icon('user', 16)} <b>나만</b><small>다른 참여자는 읽기만 해요</small></span></label>
-      <label class="radio-card"><input type="radio" name="ps-edit" value="members" ${p.edit_mode === 'members' ? 'checked' : ''}><span>${icon('users', 16)} <b>참여자 모두</b><small>볼 수 있는 참여자 누구나 함께 고쳐요 (비공개 글은 나만)</small></span></label>
+      <label class="radio-card"><input type="radio" name="ps-edit" value="members" ${p.edit_mode === 'members' ? 'checked' : ''}><span>${icon('users', 16)} <b>참여자 모두</b><small>볼 수 있는 참여자 누구나 함께 고쳐요 (비공개 글은 나와 폴더 관리자만)</small></span></label>
       <p class="muted small">비밀번호는 서버에 암호화해서 저장해요. 작업실 주인도 비밀번호 없이는 내용을 볼 수 없어요.</p>
     </div>`,
     actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
