@@ -27,7 +27,8 @@ const ERR = {
   room_post_limit: '이 작업실의 글이 1000개를 넘었어요.',
   room_space: '이 작업실의 글 저장 공간(30MB)이 가득 찼어요.',
   room_post_too_big: '글이 너무 길어요 (한 글 최대 약 500KB).',
-  room_folder_locked: '폴더를 만든 사람만 고칠 수 있게 잠긴 폴더예요.',
+  room_folder_locked: '폴더를 만든 사람과 폴더 관리자만 고칠 수 있게 잠긴 폴더예요.',
+  room_folder_creator_only: '폴더를 만든 사람만 폴더 관리자를 정할 수 있어요.',
 };
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
 const VIS = { public: ['globe', '공개'], private: ['eye-off', '비공개'], password: ['lock', '비밀번호'] };
@@ -87,7 +88,8 @@ export async function renderRoomFolders(body, room, ctx) {
     const c = r.counts || {};
     const n = DOC_TABS.reduce((x, t) => x + (+c[t] || 0), 0);
     const parts = DOC_TABS.map((t) => (c[t] ? `<span title="${TYPES[t].label}">${icon(TYPES[t].icon, 13)} ${c[t]}</span>` : ''));
-    if (r.locked) parts.push(`<span title="만든 사람(${esc(r.by)})만 고칠 수 있어요">${icon('lock', 13)} ${esc(r.by)}</span>`);
+    if (r.locked) parts.push(`<span title="만든 사람(${esc(r.by)})과 폴더 관리자만 고칠 수 있어요">${icon('lock', 13)} ${esc(r.by)}</span>`);
+    if (r.admin && !r.mine) parts.push(`<span title="내가 이 폴더의 관리자예요">${icon('shield-check', 13)} 관리자</span>`);
     return parts.join('') + (n ? '' : '<span class="muted">비어 있음</span>');
   };
   body.innerHTML = `
@@ -130,7 +132,9 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
       const cnt = (t) => posts.filter((p) => p.kind === t).length;
       const tabs = DOC_TABS.map((t) => [t, TYPES[t].icon, `${TYPES[t].label} ${cnt(t) || ''}`]);
       const locked = !!d.locked;
-      const canEdit = !locked || r.mine;
+      const canEdit = !locked || r.mine || r.admin;
+      const mgrs = r.managers || [];
+      const mgrText = mgrs.length ? ` · 폴더 관리자 ${mgrs.map((m) => esc(m.nick)).join(', ')}` : '';
       root.innerHTML = `
         <a class="btn ghost sm" href="#/room/${esc(roomId)}">${icon('arrow-left', 16)}<span>작업실</span></a>
         <header class="folder-hero" style="--c:${esc(d.color || '#ccc')};margin-top:10px">
@@ -139,10 +143,12 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
             <h1>${esc(d.title || '폴더')}</h1>
             ${membersOf(d).length ? `<div class="fh-pair">${membersHTML(membersOf(d))}</div>` : ''}
             ${d.desc ? `<p>${esc(d.desc)}</p>` : ''}
-            <p class="small muted">${locked ? `${icon('lock', 13)} 만든 사람(${esc(r.by)})만 고칠 수 있는 폴더예요. 다른 참여자는 읽기만 해요.` : `${icon('users', 13)} 작업실 참여자가 함께 쓰는 폴더 · 만든 사람 ${esc(r.by)}`}</p>
+            <p class="small muted">${locked ? `${icon('lock', 13)} 만든 사람(${esc(r.by)})${mgrs.length ? '과 폴더 관리자' : ''}만 고칠 수 있는 폴더예요. 다른 참여자는 읽기만 해요.${mgrText}` : `${icon('users', 13)} 작업실 참여자가 함께 쓰는 폴더 · 만든 사람 ${esc(r.by)}${mgrText}`}</p>
+            ${r.admin && !r.mine ? `<p class="small muted">${icon('shield-check', 13)} 내가 이 폴더의 관리자예요. 폴더 안 비공개 글도 보고 고칠 수 있어요.</p>` : ''}
           </div>
           <div class="fh-act">
             ${r.mine ? `<button class="btn ghost sm" id="rf-lock" title="켜면 나만 이 폴더와 안의 글을 고칠 수 있어요">${icon(locked ? 'lock' : 'lock-open', 15)}<span>${locked ? '나만 수정 중' : '나만 수정'}</span></button>` : ''}
+            ${r.mine ? `<button class="btn ghost sm" id="rf-mgr" title="폴더 안 비공개 글도 보고 고칠 수 있는 참여자를 정해요">${icon('shield-check', 15)}<span>관리자${mgrs.length ? ` ${mgrs.length}` : ''}</span></button>` : ''}
             ${canEdit ? `<button class="btn ghost sm" id="rf-edit">${icon('pencil', 15)}<span>수정</span></button>` : ''}
             ${r.can_delete ? `<button class="btn ghost sm danger" id="rf-del" aria-label="폴더 삭제">${icon('trash', 15)}</button>` : ''}
           </div>
@@ -155,6 +161,12 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
         await f.room.update({ locked: next });
         toast(next ? '나만 고칠 수 있게 잠갔어요' : '잠금을 풀었어요. 다시 참여자 모두 함께 고칠 수 있어요', 'ok');
         posts = await rpc('room_posts', { p_room: roomId, p_folder: fid }).catch(() => posts);
+        if (ctx.alive) draw();
+      });
+      root.querySelector('#rf-mgr')?.addEventListener('click', async () => {
+        const next = await managersDialog(roomId, r);
+        if (!next) return;
+        r.managers = next;
         if (ctx.alive) draw();
       });
       root.querySelector('#rf-edit')?.addEventListener('click', async () => {
@@ -179,6 +191,35 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
     draw();
   })();
   return { cleanup: () => { ctx.alive = false; ctx.f?.room.flush(); } };
+}
+
+// 폴더 관리자 정하기 (폴더를 만든 사람만): 관리자는 폴더 안 비공개 글을 보고 고칠 수 있고, 잠긴 폴더도 고칠 수 있음
+async function managersDialog(roomId, r) {
+  let room;
+  try { room = await rpc('room_get', { p_room: roomId }); } catch (e) { toast(errMsg(e), 'error'); return null; }
+  const others = (room.members || []).filter((m) => !m.me);
+  const on = new Set((r.managers || []).map((m) => m.id));
+  const ids = await modal({
+    title: '폴더 관리자',
+    body: `<div class="form">
+      <p class="small muted">관리자로 정한 참여자는 이 폴더 안의 <b>비공개 글</b>을 보고 고칠 수 있어요. '나만 수정'으로 잠가도 함께 고칠 수 있어요. 비밀번호 글은 그대로 비밀번호가 있어야 열려요.</p>
+      ${others.length ? others.map((m) => `<label class="radio-card"><input type="checkbox" name="mgr" value="${esc(m.id)}" ${on.has(m.id) ? 'checked' : ''}><span>${icon('user', 16)} <b>${esc(m.nick)}</b>${m.role === 'owner' ? `<small>작업실 주인</small>` : ''}</span></label>`).join('')
+        : '<p class="muted">아직 다른 참여자가 없어요. 참여자 탭에서 참여 코드를 나눠 주세요.</p>'}
+    </div>`,
+    actions: [{ label: '취소', cls: 'ghost', value: () => null }, {
+      label: '저장', cls: 'primary', icon: 'check', value: (w) => {
+        const v = [...w.querySelectorAll('[name="mgr"]:checked')].map((x) => x.value);
+        if (v.length > 10) { toast('폴더 관리자는 10명까지 정할 수 있어요', 'error'); return false; }
+        return v;
+      },
+    }],
+  });
+  if (!ids) return null;
+  try {
+    const res = await rpc('room_pfolder_managers_set', { p_folder: r.id, p_users: ids });
+    toast(res.length ? `폴더 관리자를 ${res.length}명으로 정했어요` : '폴더 관리자를 모두 뺐어요', 'ok');
+    return res;
+  } catch (e) { toast(errMsg(e), 'error'); return null; }
 }
 
 // 캐릭터·세계관·연성·플롯·썰·메모 탭: 폴더 안 작업실 글 목록
@@ -385,7 +426,7 @@ async function importItems(roomId, folderId, items, { vis, link }, memo) {
 
 const visOptions = `<span class="lbl">작업실에서 누가 볼 수 있나요?</span>
   <label class="radio-card"><input type="radio" name="ri-vis" value="public" checked><span>${icon('globe', 16)} <b>공개</b><small>작업실 참여자 모두 볼 수 있어요</small></span></label>
-  <label class="radio-card"><input type="radio" name="ri-vis" value="private"><span>${icon('eye-off', 16)} <b>비공개</b><small>나만 봐요. 글마다 나중에 공개·비밀번호로 바꿀 수 있어요</small></span></label>`;
+  <label class="radio-card"><input type="radio" name="ri-vis" value="private"><span>${icon('eye-off', 16)} <b>비공개</b><small>나와 폴더 관리자만 봐요. 글마다 나중에 공개·비밀번호로 바꿀 수 있어요</small></span></label>`;
 const titleOf = (i) => i.data.title || (i.type === 'memo' ? (i.data.text || '').split('\n')[0].slice(0, 40) : '') || '제목 없음';
 
 // 폴더 안 탭에서: 내 글 몇 개를 골라 이 폴더로 복사
