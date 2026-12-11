@@ -15,6 +15,7 @@ import { renderRoomWishes } from './room-wishes.js';
 import { dropPostLinks, dropRoomLinks, dropMissingRooms } from './room-link.js';
 import { mountRoomComments } from './room-comments.js';
 import { rpc, prefetchRoom, rememberRoom, recalledRoom, forgetRoom } from './room-rpc.js';
+import { attachListDrag, dragHandle } from '../listdrag.js';
 
 const sb = () => store.sb;
 const cloud = () => store.mode === 'cloud' && !!sb();
@@ -50,6 +51,9 @@ const ERR = {
   room_folder_too_big: '작업실 자료가 너무 커요.',
   room_folder_not_found: '폴더를 찾을 수 없어요.',
   room_chat_no_peer: '이 참여자에게는 메시지를 보낼 수 없어요.',
+  room_todo_reorder: '순서 바꾸기가 아직 준비되지 않았어요. 사이트 관리자가 서버 설정(SQL)을 마치면 쓸 수 있어요.',
+  room_routine_edit: '루틴 고치기가 아직 준비되지 않았어요. 사이트 관리자가 서버 설정(SQL)을 마치면 쓸 수 있어요.',
+  room_bad_input: '내용을 적어 주세요.',
 };
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -444,10 +448,11 @@ async function tabDeadline(body, room, ctx) {
         ${items.length ? `<ul class="pl-items">${items.map((x) => {
     const n = x.d ? dayDiff(x.d) : null;
     return `<li class="${x.done ? 'done' : ''}" data-pi="${esc(x.id)}">
+            ${p.mine && items.length > 1 ? dragHandle(icon('grip-vertical', 14)) : ''}
             <label class="dl-check"><input type="checkbox" ${p.mine ? 'data-pi-tick' : 'disabled'} ${x.done ? 'checked' : ''} aria-label="완료"><span></span></label>
             <span class="pl-t">${esc(x.t)}</span>
             ${x.d ? `<span class="pl-d ${!x.done && n < 0 ? 'over' : !x.done && n <= 2 ? 'soon' : ''}" title="${dayText(x.d)}">${shortDay(x.d)}</span>` : ''}
-            ${p.mine ? `<button type="button" class="icon-btn sm danger" data-pi-del aria-label="지우기">${icon('x', 13)}</button>` : ''}
+            ${p.mine ? `<button type="button" class="icon-btn sm pl-ed" data-pi-edit aria-label="고치기" title="고치기">${icon('pencil', 13)}</button><button type="button" class="icon-btn sm danger" data-pi-del aria-label="지우기">${icon('x', 13)}</button>` : ''}
           </li>`;
   }).join('')}</ul>` : `<p class="muted small">${p.mine ? '아래에 할 일과 날짜를 적어 계획을 세워 보세요.' : '아직 세부 계획이 없어요.'}</p>`}
         ${p.mine ? `<form class="pl-add" data-pl-add="${esc(d.id)}"><input class="input" name="t" maxlength="200" placeholder="할 일 (예: 콘티 완성)" autocomplete="off"><input class="input" type="date" name="d" value="" max="${esc(d.due)}" aria-label="날짜 (선택)"><button class="btn primary sm" aria-label="추가">${icon('plus', 15)}</button></form>
@@ -460,11 +465,26 @@ async function tabDeadline(body, room, ctx) {
       ${noPlan.filter((m) => !m.me).length ? `<p class="muted small">${icon('info', 12)} 아직 계획 없음: ${noPlan.filter((m) => !m.me).map((m) => esc(m.nick)).join(', ')}</p>` : ''}
     </div>`;
   };
+  let shownList = []; // 마지막으로 그린 마감 목록 (끌어서 옮기기에서 씀)
+  // 내 계획 항목 끌어서 순서 바꾸기
+  attachListDrag(body, {
+    item: '.pl-items > li',
+    idOf: (li) => li.dataset.pi,
+    onDrop: (ids, ul) => {
+      const d = shownList.find((x) => x.id === ul.closest('[data-plan-of]')?.dataset.planOf);
+      const mine = d?.plans.find((p) => p.mine); if (!mine) return null;
+      const pos = new Map(ids.map((id, i) => [id, i]));
+      const items = [...(mine.items || [])].sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+      return savePlanOf(d, { items });
+    },
+  });
+  let savePlanOf = async () => {};
   const load = async () => {
     let list;
     try { list = await rpc('room_deadlines', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '마감을 불러오지 못했어요', errMsg(e)); return; }
     if (!ctx.alive) return;
     list.forEach((d) => { d.plans = d.plans || []; });
+    shownList = list;
     const open = list.filter((d) => !d.done);
     const done = list.filter((d) => d.done);
     // 버튼에 보일 요약: 완료한 사람 / 계획 세운 사람
@@ -503,11 +523,13 @@ async function tabDeadline(body, room, ctx) {
     const find = (el) => list.find((d) => d.id === el.closest('[data-id]').dataset.id);
     // ----- 참여자별 진행 계획 -----
     const ofPlan = (el) => list.find((d) => d.id === el.closest('[data-plan-of]')?.dataset.planOf);
-    const savePlan = async (d, patch) => {
+    // focus: 다시 그린 뒤 그 마감의 추가 칸에 커서를 둘지 (고치기·끌어서 옮기기에서는 안 둠: 휴대폰 자판이 뜨지 않게)
+    const savePlan = async (d, patch, focus = true) => {
       const cur = d.plans.find((p) => p.mine) || { status: 'todo', items: [] };
       const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
-      try { await rpc('room_deadline_plan_set', { p_deadline: d.id, p_status: next.status, p_items: next.items }); focusAdd = d.id; load(); } catch (er) { toast(errMsg(er), 'error'); }
+      try { await rpc('room_deadline_plan_set', { p_deadline: d.id, p_status: next.status, p_items: next.items }); focusAdd = focus ? d.id : null; await load(); } catch (er) { toast(errMsg(er), 'error'); load(); }
     };
+    savePlanOf = (d, patch) => savePlan(d, patch, false);
     body.querySelectorAll('[data-plans]').forEach((b) => b.addEventListener('click', () => {
       const id = b.closest('[data-id]').dataset.id;
       if (opened.has(id)) opened.delete(id); else opened.add(id);
@@ -532,6 +554,23 @@ async function tabDeadline(body, room, ctx) {
       // 모두 끝내면 '완료', 하나라도 하면 '진행 중'
       const st = items.every((x) => x.done) ? 'done' : items.some((x) => x.done) ? 'doing' : undefined;
       savePlan(d, { items, ...(st ? { status: st } : {}) });
+    }));
+    body.querySelectorAll('[data-pi-edit]').forEach((b) => b.addEventListener('click', async () => {
+      const d = ofPlan(b); const id = b.closest('[data-pi]').dataset.pi;
+      const items = d.plans.find((p) => p.mine)?.items || [];
+      const x = items.find((it) => it.id === id); if (!x) return;
+      const v = await modal({
+        title: '계획 고치기',
+        body: `<div class="form"><label class="lbl" for="pe-t">할 일</label><input class="input" id="pe-t" maxlength="200" value="${esc(x.t)}">
+          <label class="lbl" for="pe-d">날짜 (선택)</label><input class="input" id="pe-d" type="date" value="${esc(x.d || '')}" max="${esc(d.due)}"></div>`,
+        actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '저장', cls: 'primary', icon: 'check', value: (w) => {
+          const t = w.querySelector('#pe-t').value.trim();
+          if (!t) { toast('할 일을 적어 주세요', 'error'); return false; }
+          return { t, d: w.querySelector('#pe-d').value || '' };
+        } }],
+      });
+      if (!v) return;
+      savePlanOf(d, { items: items.map((it) => (it.id === id ? { ...it, ...v } : it)) });
     }));
     body.querySelectorAll('[data-pi-del]').forEach((b) => b.addEventListener('click', () => {
       const d = ofPlan(b); const id = b.closest('[data-pi]').dataset.pi;
@@ -576,18 +615,30 @@ async function tabTodo(body, room, ctx, q) {
   const href = (d) => `#/room/${esc(room.id)}?tab=todo${d === today() ? '' : `&d=${d}`}`;
   // 반복 일정(루틴) 입력 상태: 켜짐 여부, 요일(0=일), 쓰던 글
   let rep = false; let dows = [0, 1, 2, 3, 4, 5, 6]; let draft = '';
+  let shown = []; // 마지막으로 그린 투두 목록
+  // 내 투두·루틴 끌어서 순서 바꾸기 (순서는 사람마다 따로 저장)
+  attachListDrag(body, {
+    item: '.td-me .td-row',
+    onDrop: async (ids) => {
+      try { await rpc('room_todo_reorder', { p_room: room.id, p_day: day, p_ids: ids }); } catch (er) { toast(errMsg(er), 'error'); }
+      await load();
+    },
+  });
   const load = async () => {
     let list;
     try { list = await rpc('room_todos', { p_room: room.id, p_day: day }); } catch (e) { body.innerHTML = emptyState('cloud-off', '투두를 불러오지 못했어요', errMsg(e)); return; }
     if (!ctx.alive) return;
+    shown = list;
     const mine = list.filter((t) => t.mine);
     const others = new Map();
     list.filter((t) => !t.mine).forEach((t) => { if (!others.has(t.nick)) others.set(t.nick, []); others.get(t.nick).push(t); });
     const prog = (ts) => `<span class="muted small">${ts.filter((t) => t.done).length}/${ts.length}</span>`;
     const dowText = (ds) => (!ds || !ds.length ? '매일' : ds.map((d) => DOWS[d]).join('·'));
     const item = (t, edit) => `<li class="td-row ${t.done ? 'done' : ''} ${t.routine ? 'td-rt' : ''}" data-id="${esc(t.id)}" ${t.routine ? 'data-routine' : ''}>
+        ${edit && mine.length > 1 ? dragHandle(icon('grip-vertical', 14)) : ''}
         <label class="dl-check"><input type="checkbox" ${edit ? 'data-tick' : 'disabled'} ${t.done ? 'checked' : ''} aria-label="완료"><span></span></label>
         <span class="td-t">${esc(t.body)}${t.routine ? ` <span class="td-rep" title="반복 일정 (${dowText(t.dows)})">${icon('repeat', 12)} ${dowText(t.dows)}</span>` : ''}</span>
+        ${edit ? `<button type="button" class="icon-btn sm td-ed" data-ed aria-label="고치기" title="고치기">${icon('pencil', 14)}</button>` : ''}
         ${edit ? `<button type="button" class="icon-btn sm danger" data-del aria-label="${t.routine ? '루틴 그만두기' : '지우기'}" title="${t.routine ? '루틴 그만두기' : '지우기'}">${icon('x', 14)}</button>` : ''}
       </li>`;
     body.innerHTML = `
@@ -607,6 +658,7 @@ async function tabTodo(body, room, ctx, q) {
               ${rep ? `<span class="td-dows" role="group" aria-label="반복 요일">${DOWS.map((n, i) => `<label class="td-dow"><input type="checkbox" value="${i}" ${dows.includes(i) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</span>` : ''}
             </div>
             ${rep ? `<p class="muted small">${icon('info', 12)} ${day === today() ? '오늘' : dayText(day)}부터 고른 요일마다 목록에 나와요. 체크는 날마다 따로 해요.</p>` : ''}
+            ${mine.length > 1 ? `<p class="muted small">${icon('grip-vertical', 12)} 왼쪽 손잡이를 끌어 순서를 바꾸고, ${icon('pencil', 12)}로 내용을 고칠 수 있어요.</p>` : ''}
           </form>
         </section>
         ${[...others].map(([nick, ts]) => `<section class="td-card card"><h3>${icon('user', 16)} ${esc(nick)} ${prog(ts)}</h3><ul class="td-list">${ts.map((t) => item(t, false)).join('')}</ul></section>`).join('')}
@@ -635,6 +687,29 @@ async function tabTodo(body, room, ctx, q) {
         if (li.hasAttribute('data-routine')) await rpc('room_routine_check', { p_id: li.dataset.id, p_day: day, p_done: c.checked });
         else await rpc('room_todo_set', { p_id: li.dataset.id, p_body: null, p_done: c.checked });
         li.classList.toggle('done', c.checked); load();
+      } catch (er) { toast(errMsg(er), 'error'); }
+    }));
+    body.querySelectorAll('.td-me [data-ed]').forEach((b) => b.addEventListener('click', async () => {
+      const t = shown.find((x) => x.id === b.closest('[data-id]').dataset.id); if (!t) return;
+      const ds = !t.dows || !t.dows.length ? [0, 1, 2, 3, 4, 5, 6] : t.dows;
+      const v = await modal({
+        title: t.routine ? '루틴 고치기' : '투두 고치기',
+        body: `<div class="form"><label class="lbl" for="te-b">${t.routine ? '루틴' : '할 일'}</label><input class="input" id="te-b" maxlength="200" value="${esc(t.body)}">
+          ${t.routine ? `<label class="lbl">반복 요일</label><span class="td-dows" role="group" aria-label="반복 요일">${DOWS.map((n, i) => `<label class="td-dow"><input type="checkbox" value="${i}" ${ds.includes(i) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</span>
+          <p class="muted small">${icon('info', 12)} 요일을 바꾸면 지난 날 목록에도 바뀐 요일대로 보여요. 체크 기록은 그대로예요.</p>` : ''}</div>`,
+        actions: [{ label: '취소', cls: 'ghost', value: () => null }, { label: '저장', cls: 'primary', icon: 'check', value: (w) => {
+          const nb = w.querySelector('#te-b').value.trim();
+          if (!nb) { toast('내용을 적어 주세요', 'error'); return false; }
+          const nd = [...w.querySelectorAll('.td-dow input:checked')].map((x) => +x.value);
+          if (t.routine && !nd.length) { toast('반복할 요일을 하나 이상 골라 주세요', 'error'); return false; }
+          return { b: nb, d: nd };
+        } }],
+      });
+      if (!v) return;
+      try {
+        if (t.routine) await rpc('room_routine_edit', { p_id: t.id, p_body: v.b, p_dows: v.d.length === 7 ? [] : v.d });
+        else await rpc('room_todo_set', { p_id: t.id, p_body: v.b, p_done: null });
+        load();
       } catch (er) { toast(errMsg(er), 'error'); }
     }));
     body.querySelectorAll('.td-me [data-del]').forEach((b) => b.addEventListener('click', async () => {

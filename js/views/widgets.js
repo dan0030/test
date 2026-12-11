@@ -4,6 +4,7 @@ import { icon, esc, modal, toast, confirmBox, countText, htmlToText } from '../u
 import { colorPick, bindColorPick, pickedColor, BASE_PALETTE } from '../colors.js';
 import { occursOn, nextOcc, isRepeat, repeatLabel, remindLabel, isDoneOn, whenFields, bindWhen } from '../schedule.js';
 import * as Notify from '../notify.js';
+import { attachListDrag, dragHandle } from '../listdrag.js';
 
 const wid = () => crypto.randomUUID().slice(0, 8);
 const pad = (n) => String(n).padStart(2, '0');
@@ -77,17 +78,19 @@ export function bindWidgets(host) {
   const drawTodo = () => {
     const el = root.querySelector('#w-todo'); if (!el) return;
     // 반복 할 일은 '오늘 또는 다음 차례' 날짜 기준으로 보여주고, 체크도 그 날짜에만 적용
-    const list = W().todos.map((x) => { const on = isRepeat(x) ? nextOcc(x) : x.due; return { ...x, on, isDone: isRepeat(x) ? isDoneOn(x, on) : !!x.done }; })
-      .sort((a, b) => (a.isDone - b.isDone) || ((a.on || '9').localeCompare(b.on || '9')) || ((a.time || '99').localeCompare(b.time || '99')));
+    // 끌어서 순서를 바꾼 뒤(todoManual)에는 내가 정한 순서, 아니면 날짜·시간순. 완료한 것은 늘 아래로
+    const manual = !!W().todoManual;
+    const list = W().todos.map((x, i) => { const on = isRepeat(x) ? nextOcc(x) : x.due; return { ...x, i, on, isDone: isRepeat(x) ? isDoneOn(x, on) : !!x.done }; })
+      .sort((a, b) => (a.isDone - b.isDone) || (manual ? a.i - b.i : ((a.on || '9').localeCompare(b.on || '9')) || ((a.time || '99').localeCompare(b.time || '99'))));
     const doneN = W().todos.filter((x) => !isRepeat(x) && x.done).length;
     el.innerHTML = `${head('list-checks', '할 일', '오늘 할 일과 마감을 챙겨요')}
       <form class="todo-add"><input class="input" name="t" placeholder="할 일 추가 후 Enter" maxlength="100"><input class="input" type="date" name="d" title="마감일 (선택)"><button type="button" class="btn ghost sm" data-more title="시간 · 반복 · 알림 정해서 추가" aria-label="시간 · 반복 · 알림 정해서 추가">${icon('bell', 16)}</button><button class="btn primary sm" aria-label="추가">${icon('plus', 16)}</button></form>
       <ul class="todo-list">${list.length ? list.map((x) => {
         const late = !x.isDone && x.on && x.on < today();
         const meta = [x.time ? esc(x.time) : '', isRepeat(x) ? `${icon('repeat', 11)}${esc(repeatLabel(x.repeat))}` : '', x.remind ? `${icon('bell', 11)}${esc(remindLabel(x))}` : ''].filter(Boolean).join(' ');
-        return `<li class="${x.isDone ? 'done' : ''}" data-id="${x.id}" data-on="${x.on || ''}"><label><input type="checkbox" ${x.isDone ? 'checked' : ''} data-tg aria-label="완료"></label><button type="button" class="todo-t" data-edit title="눌러서 시간·반복·알림 바꾸기"><span>${esc(x.text)}</span>${meta ? `<small class="todo-meta">${meta}</small>` : ''}</button>${x.on ? `<span class="chip ${late ? 'late' : ''}">${x.on === today() ? '오늘' : fmtMD(x.on)}</span>` : ''}<button class="icon-btn sm" data-del aria-label="삭제">${icon('x', 13)}</button></li>`;
+        return `<li class="${x.isDone ? 'done' : ''}" data-id="${x.id}" data-on="${x.on || ''}">${list.length > 1 ? dragHandle(icon('grip-vertical', 14)) : ''}<label><input type="checkbox" ${x.isDone ? 'checked' : ''} data-tg aria-label="완료"></label><button type="button" class="todo-t" data-edit title="눌러서 고치기 (내용·날짜·시간·반복·알림)"><span>${esc(x.text)}</span>${meta ? `<small class="todo-meta">${meta}</small>` : ''}</button>${x.on ? `<span class="chip ${late ? 'late' : ''}">${x.on === today() ? '오늘' : fmtMD(x.on)}</span>` : ''}<button type="button" class="icon-btn sm todo-ed" data-edit aria-label="고치기" title="고치기">${icon('pencil', 13)}</button><button class="icon-btn sm" data-del aria-label="삭제">${icon('x', 13)}</button></li>`;
       }).join('') : '<li class="w-empty">할 일이 없어요. 위에 적어보세요!</li>'}</ul>
-      ${doneN ? `<button class="link small" data-clear>${icon('trash', 13)} 완료한 ${doneN}개 지우기</button>` : ''}`;
+      <div class="w-foot">${doneN ? `<button class="link small" data-clear>${icon('trash', 13)} 완료한 ${doneN}개 지우기</button>` : ''}${manual ? `<button class="link small" data-autosort title="끌어서 정한 순서를 버리고 날짜·시간순으로">${icon('calendar-days', 13)} 날짜순으로 정렬</button>` : ''}</div>`;
   };
 
   const drawDday = () => {
@@ -134,15 +137,18 @@ export function bindWidgets(host) {
   const drawProj = () => {
     const el = root.querySelector('#w-proj'); if (!el) return;
     const order = { crunch: 0, doing: 1, plan: 2, hold: 3, done: 4 };
-    const list = [...W().projects].sort((a, b) => (order[a.status] ?? 1) - (order[b.status] ?? 1) || (a.deadline || '9').localeCompare(b.deadline || '9'));
+    // 끌어서 순서를 바꾼 뒤(projManual)에는 내가 정한 순서, 아니면 상태·마감순
+    const manual = !!W().projManual;
+    const list = manual ? [...W().projects] : [...W().projects].sort((a, b) => (order[a.status] ?? 1) - (order[b.status] ?? 1) || (a.deadline || '9').localeCompare(b.deadline || '9'));
     el.innerHTML = `${head('kanban', '프로젝트 트래커', '회지·연재·이벤트 원고 진행 상황', `<button class="icon-btn" data-add title="프로젝트 추가">${icon('plus', 18)}</button>`)}
       <ul class="proj-list">${list.length ? list.map((p) => {
         const st = statusOf(p.status); const pct = projPct(p);
         const sp = p.storyId ? storyProgress(p.storyId) : null;
-        return `<li data-id="${p.id}"><div class="pj-top"><b>${esc(p.title)}</b><span class="chip" style="background:${st[2]}22;color:${st[2]}">${st[1]}</span>${p.deadline ? `<span class="pj-dd">${dLabel(p.deadline)}</span>` : ''}</div>
+        return `<li data-id="${p.id}"><div class="pj-top">${list.length > 1 ? dragHandle(icon('grip-vertical', 14)) : ''}<b>${esc(p.title)}</b><span class="chip" style="background:${st[2]}22;color:${st[2]}">${st[1]}</span>${p.deadline ? `<span class="pj-dd">${dLabel(p.deadline)}</span>` : ''}<span class="pj-ed" title="눌러서 고치기">${icon('pencil', 13)}</span></div>
           <div class="progress"><div style="width:${pct}%;background:${st[2]}"></div></div>
           <div class="pj-meta muted small"><span>${pct}%</span>${sp ? `<span>${icon('book-open', 12)} ${esc(sp.title)} · ${sp.n.toLocaleString()}${sp.g ? ` / ${sp.g.toLocaleString()}` : ''}자</span>` : ''}${p.deadline ? `<span>마감 ${fmtMD(p.deadline)}</span>` : ''}</div></li>`;
-      }).join('') : '<li class="w-empty">+ 를 눌러 진행 중인 원고를 등록하세요</li>'}</ul>`;
+      }).join('') : '<li class="w-empty">+ 를 눌러 진행 중인 원고를 등록하세요</li>'}</ul>
+      ${manual ? `<div class="w-foot"><button class="link small" data-autosort title="끌어서 정한 순서를 버리고 상태·마감순으로">${icon('kanban', 13)} 상태·마감순으로 정렬</button></div>` : ''}`;
   };
 
   const drawAll = () => { drawTodo(); drawDday(); drawCal(); drawProj(); };
@@ -175,6 +181,7 @@ export function bindWidgets(host) {
     if (box.id === 'w-todo') {
       const del = e.target.closest('[data-del]');
       if (del) { const id = del.closest('[data-id]').dataset.id; save((w) => { w.todos = w.todos.filter((x) => x.id !== id); }); drawTodo(); drawCal(); }
+      if (e.target.closest('[data-autosort]')) { save((w) => { delete w.todoManual; }); drawTodo(); return; }
       if (e.target.closest('[data-clear]')) { save((w) => { w.todos = w.todos.filter((x) => isRepeat(x) || !x.done); }); drawTodo(); drawCal(); }
       if (e.target.closest('[data-more]')) {
         const f = box.querySelector('.todo-add');
@@ -199,10 +206,26 @@ export function bindWidgets(host) {
       return;
     }
     if (box.id === 'w-proj') {
+      if (e.target.closest('[data-autosort]')) { save((w) => { delete w.projManual; }); drawProj(); return; }
       if (e.target.closest('[data-add]')) { if (await projDialog()) { drawProj(); drawCal(); } return; }
       const li = e.target.closest('[data-id]');
       if (li && await projDialog(W().projects.find((x) => x.id === li.dataset.id))) { drawProj(); drawCal(); }
     }
+  });
+
+  // 끌어서 순서 바꾸기: 화면에 보이는 순서 그대로 저장하고, 그때부터는 내가 정한 순서로 보여줌
+  attachListDrag(root, {
+    item: 'li[data-id]',
+    onDrop: (ids, list) => {
+      const key = list.closest('#w-todo') ? 'todos' : list.closest('#w-proj') ? 'projects' : null;
+      if (!key) return;
+      save((w) => {
+        const pos = new Map(ids.map((id, i) => [id, i]));
+        w[key] = [...(w[key] || [])].sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+        if (key === 'todos') w.todoManual = true; else w.projManual = true;
+      });
+      if (key === 'todos') drawTodo(); else drawProj();
+    },
   });
 
   drawAll();
