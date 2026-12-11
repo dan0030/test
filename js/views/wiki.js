@@ -12,6 +12,7 @@ import { formDialog } from '../form.js';
 const noteText = (html) => (new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html').body.textContent || '').trim();
 import { copyRich, copyText, exportImages } from '../export.js';
 import { attachBlockDrag } from '../blockdrag.js';
+import { attachImageResize } from '../imgresize.js';
 import { shareButton, bindShareButton } from '../share.js';
 import { startCount, trackText } from '../stats.js';
 
@@ -933,8 +934,18 @@ export function renderEdit(root, id) {
   elDoc.addEventListener('click', (ev) => {
     const fn = ev.target.closest('[data-nw=fn]');
     if (fn) { ev.preventDefault(); editFootnote(fn); return; }
-    const fig = ev.target.closest('[data-nw=figure]');
-    if (fig) { ev.preventDefault(); figureDialog(fig); }
+  });
+
+  // 사진: 누르면 가장자리 손잡이로 크기 조절, 사진 편집 창은 '편집' 버튼으로 엶
+  const figOf = (img) => img.closest('[data-nw=figure]');
+  const imgRs = attachImageResize(elDoc, (img) => { const h = img.closest('[contenteditable=true]'); if (h) pull(h); }, {
+    pick: (t) => { const img = t.closest?.('[data-nw=figure] img'); return img && elDoc.contains(img) && img.closest('[contenteditable=true]') ? img : null; },
+    ref: (img) => figOf(img),
+    centered: (img) => (figOf(img).getAttribute('data-align') || 'center') === 'center',
+    sized: (img) => !!figOf(img).getAttribute('data-w'),
+    apply: (img, pct) => { figOf(img).setAttribute('data-w', `${pct}%`); img.style.width = `${pct}%`; },
+    reset: (img) => { figOf(img).setAttribute('data-w', ''); img.style.removeProperty('width'); },
+    onEdit: (img) => figureDialog(figOf(img)),
   });
 
   // 표 편집 도구 표시
@@ -1252,5 +1263,5 @@ export function renderEdit(root, id) {
 
   rerender();
   if (!plain(model.title)) setTimeout(() => { const ttl = elDoc.querySelector('.nw-doc-title'); if (ttl) { ttl.focus(); } }, 50);
-  return { cleanup: () => { document.removeEventListener('selectionchange', onSel); detachDrag(); commit(); E.clearSelection(); } };
+  return { cleanup: () => { document.removeEventListener('selectionchange', onSel); detachDrag(); imgRs.destroy(); commit(); E.clearSelection(); } };
 }
