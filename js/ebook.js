@@ -36,7 +36,7 @@ function styleBlocks(html, T) {
   box.querySelectorAll('h2,h3,h4').forEach((h) => set(h, 'margin:.6em 0 .7em;font-size:1.12em;line-height:1.5;font-weight:700;'));
   box.querySelectorAll('blockquote').forEach((b) => set(b, `margin:0 0 .9em;padding:.2em 0 .2em .9em;border-left:3px solid ${T.sub};color:${T.sub};`));
   box.querySelectorAll('hr').forEach((h) => h.setAttribute('style', `border:0;border-top:1px solid ${T.line};width:36%;margin:1.4em auto;`));
-  box.querySelectorAll('img').forEach((i) => i.setAttribute('style', 'display:block;max-width:100%;max-height:300px;height:auto;margin:.6em auto;border-radius:4px;'));
+  box.querySelectorAll('img').forEach((i) => { const w = /^\d+%$/.test(i.style.width) ? `width:${i.style.width};` : ''; i.setAttribute('style', `display:block;${w}max-width:100%;max-height:300px;height:auto;margin:.6em auto;border-radius:4px;`); }); // 에디터에서 바꾼 사진 크기(비율) 유지
   box.querySelectorAll('ul,ol').forEach((l) => set(l, 'margin:0 0 .85em;padding-left:1.3em;'));
   box.querySelectorAll('rt').forEach((r) => set(r, 'font-size:.55em;'));
   box.querySelectorAll('p:empty').forEach((p) => { p.innerHTML = '&nbsp;'; });
