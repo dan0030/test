@@ -364,6 +364,19 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .ed-area h2, .ed-area h3, .ed-area h4 { font-family: var(--sans); margin: 1em 0 .5em; }
 .ed-area blockquote { margin: 10px 0; padding: 8px 14px; border-left: 4px solid var(--accent); background: var(--surface-2); }
 .ed-area img { max-width: 100%; border-radius: 8px; display: block; margin: 10px auto; }
+.ed-area img { cursor: pointer; }
+.ed-area img::selection { background: transparent; }
+/* 사진 크기 조절 손잡이 (imgresize.js) */
+.img-rs { position: fixed; z-index: 60; pointer-events: none; outline: 2px solid var(--accent); border-radius: 8px; }
+.img-rs[hidden] { display: none; }
+.img-rs-h { position: absolute; width: 14px; height: 14px; background: var(--surface); border: 2px solid var(--accent); border-radius: 50%; pointer-events: auto; touch-action: none; }
+.img-rs-h.nw { top: -8px; left: -8px; cursor: nwse-resize; } .img-rs-h.se { bottom: -8px; right: -8px; cursor: nwse-resize; }
+.img-rs-h.ne { top: -8px; right: -8px; cursor: nesw-resize; } .img-rs-h.sw { bottom: -8px; left: -8px; cursor: nesw-resize; }
+.img-rs-h.w { top: calc(50% - 12px); left: -6px; width: 10px; height: 24px; border-radius: 5px; cursor: ew-resize; }
+.img-rs-h.e { top: calc(50% - 12px); right: -6px; width: 10px; height: 24px; border-radius: 5px; cursor: ew-resize; }
+.img-rs-h::after { content: ''; position: absolute; inset: -10px; } /* 손가락으로 잡기 쉽게 */
+.img-rs-badge { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); pointer-events: auto; border: 0; border-radius: 999px; padding: 2px 10px; font: 600 12px/1.6 var(--sans); background: rgba(0,0,0,.65); color: #fff; cursor: pointer; white-space: nowrap; }
+.img-rs.dragging .img-rs-h { background: var(--accent); }
 .ed-area hr { border: 0; border-top: 1px solid var(--line); margin: 20px auto; width: 50%; }
 .ed-area rt { font-size: .55em; }
 .ed-status { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--sub); background: var(--surface-2); border-radius: 0 0 var(--radius) var(--radius); }

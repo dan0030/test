@@ -2,6 +2,7 @@
 import { openColorPopover } from './colors.js';
 import { saveImage, uploadDomImages } from './images.js';
 import { helpBtn } from './help.js';
+import { attachImageResize } from './imgresize.js';
 import { icon, esc, sanitize, htmlToText, countText, modal, toast, pickFile, debounce, imgAttrs, $ } from './ui.js';
 
 const TEXT_COLORS = ['#222222', '#666666', '#b0b0b0', '#e5484d', '#f76b15', '#d6a100', '#30a46c', '#0090ff', '#3e63dd', '#8e4ec6', '#d6409f', '#ffffff'];
@@ -91,6 +92,8 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
   const changed = () => { updateCount(); markEmpty(); fire(); };
 
   area.addEventListener('input', changed);
+  // 사진을 눌러 고른 뒤 가장자리 손잡이를 끌어 크기 조절
+  const imgRs = attachImageResize(area, changed);
   area.addEventListener('keyup', () => saveSel());
   area.addEventListener('mouseup', () => saveSel());
   area.addEventListener('touchend', () => setTimeout(() => saveSel(), 50));
@@ -258,10 +261,10 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
   return {
     el: area,
     getHTML: () => sanitize(area.innerHTML),
-    setHTML: (h) => { area.innerHTML = sanitize(h) || '<p><br></p>'; updateCount(); },
+    setHTML: (h) => { imgRs.hide(); area.innerHTML = sanitize(h) || '<p><br></p>'; updateCount(); },
     setStatus: (t) => { $('.st-save', host).innerHTML = t; },
     focus: () => area.focus(),
     flush: () => onChange?.(sanitize(area.innerHTML)),
-    destroy: () => { document.body.classList.remove('ed-focus'); document.removeEventListener('selectionchange', onSelChange); },
+    destroy: () => { imgRs.destroy(); document.body.classList.remove('ed-focus'); document.removeEventListener('selectionchange', onSelChange); },
   };
 }
