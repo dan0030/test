@@ -3,6 +3,7 @@ import { all, store } from '../store.js';
 import { folderIcon, icon, esc, TYPES, emptyState, htmlToText } from '../ui.js';
 import { wikiText } from './wiki.js';
 import { widgetsHTML, bindWidgets } from './widgets.js';
+import { homeLayout, quickItems, arrangeWidgets, homeLayoutDialog, fillRoomsBlock } from './home-layout.js';
 import { itemCard, pageHead, summary, itemHref } from '../common.js';
 import { todayWritten } from './story.js';
 import { todayPomos } from '../pomodoro.js';
@@ -14,19 +15,23 @@ export function renderHome(root) {
   const folders = all('folder').slice(0, 8);
   const hour = new Date().getHours();
   const hi = hour < 6 ? '새벽 연성 중이신가요? 🌙' : hour < 12 ? '좋은 아침이에요 ☀️' : hour < 18 ? '오늘도 즐거운 덕질 💞' : '오늘 하루도 수고했어요 🌙';
-  const quick = [
-    ['#/folders', 'folder-heart', '페어 폴더', 'CP·작품별로 자료를 묶어요'],
-    ['#/new/character', 'contact', '캐릭터 프로필', '위키처럼 설정을 정리해요'],
-    ['#/new/world', 'globe', '세계관 문서', '장소·세력·용어를 기록해요'],
-    ['#/new/story', 'feather', '연성 쓰기', '회차별로 글을 써요'],
-    ['#/new/plot', 'git-commit-vertical', '플롯·타임라인', '사건 순서를 점검해요'],
-    ['#/memo', 'sticky-note', '빠른 메모', '떠오른 생각을 바로 적어요'],
-    ['#/tools?tab=idea', 'lightbulb', '브레인스토밍', '막힐 때 아이디어 뽑기'],
-    ['#/tools?tab=pomo', 'timer', '뽀모도로', '25분 집중 타이머'],
-  ];
+  const layout = homeLayout();
+  const quick = quickItems(layout);
+  const blocks = {
+    widgets: () => (layout.widgets.some((w) => w.on) ? `<h2 class="sec-h">${icon('layout-dashboard', 18)} <span>내 작업 현황</span></h2>${widgetsHTML()}` : ''),
+    quick: () => (quick.length ? `<h2 class="sec-h">${icon('zap', 18)} 바로 시작하기</h2>
+      <div class="quick-grid">${quick.map(([, h, ic, t, d]) => `<a class="quick" href="${h}"><span class="q-ic">${icon(ic, 22)}</span><b>${t}</b><span>${d}</span></a>`).join('')}</div>` : ''),
+    rooms: () => (store.mode === 'cloud' ? '<div class="home-rooms" id="home-rooms"></div>' : ''),
+    folders: () => (folders.length ? `<h2 class="sec-h">${icon('folder-heart', 18)} <span>페어 폴더</span> <a class="more" href="#/folders">전체 보기</a></h2>
+      <div class="chip-row">${folders.map((f) => `<a class="fchip big" style="--c:${f.data.color}" href="#/folder/${f.id}">${folderIcon(f.data)} ${esc(f.data.title)}</a>`).join('')}</div>` : ''),
+    pinned: () => (pinned.length ? `<h2 class="sec-h">${icon('pin', 18)} <span>고정한 메모</span> <a class="more" href="#/memo">메모 전체</a></h2>
+      <div class="memo-grid">${pinned.map((m) => `<a class="memo" href="#/memo?open=${m.id}" style="background:${m.data.color}"><div class="memo-text">${esc(m.data.text || '').replace(/\n/g, '<br>')}</div></a>`).join('')}</div>` : ''),
+    recent: () => `<h2 class="sec-h">${icon('rotate-ccw-clock', 18)} 최근 기록</h2>
+    ${recent.length ? `<div class="grid">${recent.map((i) => itemCard(i)).join('')}</div>` : emptyState('sparkles', '아직 기록이 없어요', '새로 만들기 버튼이나 바로 시작하기에서 첫 기록을 만들어보세요!')}`,
+  };
   root.innerHTML = `
     <section class="hero">
-      <div><h1>${store.profile?.display_name ? `${esc(store.profile.display_name)}님, ` : ''}${hi}</h1><p>O-note는 캐릭터·세계관·연성·플롯·메모를 한곳에 모아 두는 나만의 덕질 작업실이에요. 모든 기록은 내 계정에만 저장돼요.</p></div>
+      <div><h1>${store.profile?.display_name ? `${esc(store.profile.display_name)}님, ` : ''}${hi}</h1><p>O-note는 캐릭터·세계관·연성·플롯·메모를 한곳에 모아 두는 나만의 덕질 작업실이에요. 기록은 내 계정에만 저장되고, 함께 쓰고 싶은 글은 공동작업실에서 나눠요.</p></div>
       <div class="today">
         <div>${icon('pen-line', 18)}<b>${todayWritten().toLocaleString()}</b><span>오늘 쓴 글자</span></div>
         <div>${icon('timer', 18)}<b>${todayPomos()}</b><span>오늘 집중</span></div>
@@ -35,17 +40,13 @@ export function renderHome(root) {
     </section>
     ${emailNoticeHTML()}
     ${store.mode === 'local' ? `<div class="notice">${icon('triangle-exclamation-point', 18)}<div><b>체험 모드</b>로 사용 중이에요. 기록이 이 브라우저에만 저장돼요. 다른 기기와 동기화하려면 <a href="#/settings">설정</a>에서 안내를 확인하세요.</div></div>` : ''}
-    <h2 class="sec-h">${icon('layout-dashboard', 18)} <span>내 작업 현황</span></h2>
-    ${widgetsHTML()}
-    <h2 class="sec-h">${icon('zap', 18)} 바로 시작하기</h2>
-    <div class="quick-grid">${quick.map(([h, ic, t, d]) => `<a class="quick" href="${h}"><span class="q-ic">${icon(ic, 22)}</span><b>${t}</b><span>${d}</span></a>`).join('')}</div>
-    ${folders.length ? `<h2 class="sec-h">${icon('folder-heart', 18)} <span>페어 폴더</span> <a class="more" href="#/folders">전체 보기</a></h2>
-      <div class="chip-row">${folders.map((f) => `<a class="fchip big" style="--c:${f.data.color}" href="#/folder/${f.id}">${folderIcon(f.data)} ${esc(f.data.title)}</a>`).join('')}</div>` : ''}
-    ${pinned.length ? `<h2 class="sec-h">${icon('pin', 18)} <span>고정한 메모</span> <a class="more" href="#/memo">메모 전체</a></h2>
-      <div class="memo-grid">${pinned.map((m) => `<a class="memo" href="#/memo?open=${m.id}" style="background:${m.data.color}"><div class="memo-text">${esc(m.data.text || '').replace(/\n/g, '<br>')}</div></a>`).join('')}</div>` : ''}
-    <h2 class="sec-h">${icon('rotate-ccw-clock', 18)} 최근 기록</h2>
-    ${recent.length ? `<div class="grid">${recent.map((i) => itemCard(i)).join('')}</div>` : emptyState('sparkles', '아직 기록이 없어요', '위의 바로 시작하기에서 첫 기록을 만들어보세요!')}`;
+    <div class="home-custom"><button type="button" class="btn ghost sm" id="home-custom" title="홈에 보일 칸과 순서, 바로가기를 정해요">${icon('settings-2', 15)} 홈 꾸미기</button></div>
+    ${layout.blocks.filter((b) => b.on).map((b) => blocks[b.k]?.() || '').join('')}
+    ${layout.blocks.some((b) => b.on) ? '' : emptyState('layout-dashboard', '홈에 보일 칸을 모두 껐어요', '위의 홈 꾸미기에서 보고 싶은 칸을 켜 보세요.')}`;
+  arrangeWidgets(root, layout);
   bindWidgets(root);
+  fillRoomsBlock(root.querySelector('#home-rooms'));
+  root.querySelector('#home-custom').onclick = async () => { if (await homeLayoutDialog()) renderHome(root); };
   bindEmailActions(root, () => renderHome(root));
   // 확인 링크를 다른 곳에서 눌렀다면 안내를 치움
   if (isUnconfirmed()) refreshUser().then(() => { if (!isUnconfirmed()) root.querySelector('.email-notice')?.remove(); });
