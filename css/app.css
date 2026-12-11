@@ -1593,3 +1593,19 @@ button.seg-a { border: 0; background: none; cursor: pointer; font: inherit; }
 .link-bar .btn.on { color: var(--accent); border-color: var(--accent); }
 .link-bar .chip.warn { color: #a86a10; }
 .link-bar > span.chip, .link-bar > span.muted { flex: none; }
+
+/* ---------- 목록 끌어서 순서 바꾸기 (listdrag.js) ---------- */
+.ld-handle { flex: none; width: 20px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--sub); cursor: grab; touch-action: none; opacity: .55; }
+.ld-handle:hover, .ld-handle:focus-visible { opacity: 1; color: var(--accent-ink); background: var(--accent-2); }
+.ld-dragging { position: relative; z-index: 2; background: var(--surface-2) !important; box-shadow: 0 4px 14px rgba(0,0,0,.14); border-radius: 8px; }
+.ld-dragging .ld-handle { cursor: grabbing; opacity: 1; color: var(--accent-ink); }
+body.ld-drag-on, body.ld-drag-on * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.w-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.todo-list .todo-ed { opacity: .5; }
+.todo-list li:hover .todo-ed, .todo-list .todo-ed:focus-visible { opacity: 1; }
+.pj-top .ld-handle { margin-left: -6px; }
+.pj-ed { color: var(--sub); opacity: .5; display: inline-grid; }
+.proj-list li:hover .pj-ed { opacity: 1; color: var(--accent-ink); }
+.pl-ed, .td-ed { opacity: .55; }
+.pl-items li:hover .pl-ed, .td-row:hover .td-ed, .pl-ed:focus-visible, .td-ed:focus-visible { opacity: 1; }
+@media (hover: none) { .ld-handle, .todo-list .todo-ed, .pj-ed, .pl-ed, .td-ed { opacity: .8; } }
