@@ -685,6 +685,7 @@ a.memo.room-memo { text-decoration: none; }
 .input.sm { padding: 6px 8px; font-size: 13px; }
 .input.code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; margin-top: 8px; white-space: pre; }
 .name-list span small { display: block; font-weight: 500; font-size: 11.5px; color: var(--sub); margin-top: 1px; }
+.ws-origin { align-self: flex-start; border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 9px; padding: 6px 8px; font-size: 13px; }
 .name-list span { border-radius: 12px; line-height: 1.4; }
 .more { margin-left: auto; font-size: 13px; font-weight: 600; }
 .set h3 .more { margin-left: auto; }
