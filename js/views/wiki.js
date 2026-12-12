@@ -102,6 +102,7 @@ const fGap = '<p><br></p>';
 // 기본 제공 양식: 프로필 표 묶음 [[종류, 제목, [항목…]]…]과 챕터 [제목 | [제목, [하위…]]]
 const BUILTIN = {
   character: [
+    { id: 'b:html', icon: 'code-xml', name: 'HTML 직접 입력', desc: '문서 전체를 HTML 코드로 직접 써서 꾸며요', html: true },
     { id: 'b:intro', icon: 'contact', name: '일반 캐릭터 소개', desc: '위키 틀 없이 한 줄 소개, 기본 정보, 성격·외모를 자유롭게',
       free: `<blockquote><p>한 줄 소개나 캐치프레이즈</p></blockquote>${fHead('기본 정보')}${['이름', '나이', '생일', '키', '좋아하는 것', '싫어하는 것'].map(fLine).join('')}${fHead('성격')}${fGap}${fHead('외모')}${fGap}${fHead('이야기')}${fGap}` },
     { id: 'b:qna', icon: 'message-circle', name: '문답형 소개', desc: '질문에 캐릭터가 직접 답하는 형식 (위키 틀 없음)',
@@ -115,6 +116,7 @@ const BUILTIN = {
       chapters: ['개요', ['특징', ['외모', '성격']], '배경 스토리', '인간관계', '대사', '여담'] },
   ],
   world: [
+    { id: 'b:html', icon: 'code-xml', name: 'HTML 직접 입력', desc: '문서 전체를 HTML 코드로 직접 써서 꾸며요', html: true },
     { id: 'b:note', icon: 'notebook-pen', name: '일반 설정 노트', desc: '위키 틀 없이 개요·특징·메모를 자유롭게',
       free: `${fLine('한 줄 요약')}${fHead('개요')}${fGap}${fHead('특징')}${fGap}${fHead('메모')}${fGap}` },
     { id: 'b:wiki', icon: 'book-open', name: '위키 형식', desc: '개요·상세·여담 챕터로 된 기본 위키 문서', wiki: true },
@@ -134,6 +136,7 @@ const BUILTIN = {
 export const builtinsOf = (type) => BUILTIN[type] || [];
 
 function builtinModel(type, b, title = '') {
+  if (b.html) return blankModel(type, title);
   if (b.wiki) return wikiModel(type, title);
   const R = N();
   const m = blankModel(type, title);
@@ -154,6 +157,8 @@ function builtinModel(type, b, title = '') {
 function migrate(it) {
   const d = it.data;
   if (d.nw) return d.nw;
+  // 공동작업실에서 막 만든 빈 문서는 개인 새 문서처럼 백지로 (양식 고르기 안내가 뜨게)
+  if (it.room && !d.body && !(d.infobox || []).length && !d.image) return blankModel(it.type, d.title || '');
   const R = N();
   const m = wikiModel(it.type, d.title || '');
   if ((d.infobox || []).length || d.image) {
@@ -302,6 +307,9 @@ function downloadMnmwiki(model, name) {
   download(`${safe}.mnmwiki.json`, JSON.stringify({ app: 'mnmwiki', v: 1, name, model, updated: Date.now() }), 'application/json');
 }
 
+// 'HTML 직접 입력' 양식으로 만든 문서: 편집 화면이 열리면 바로 HTML 입력 창을 띄움
+const htmlStart = new Set();
+
 // 새 문서: 기본은 백지. tpl을 주면 그 양식으로 (기본 제공 양식 또는 저장한 양식)
 export async function newWiki(type, folderId, title = '', tpl = null) {
   let m; let category = '';
@@ -313,6 +321,7 @@ export async function newWiki(type, folderId, title = '', tpl = null) {
   syncMeta(d, m);
   d.nw = m;
   const it = create(type, d);
+  if (tpl?.html) htmlStart.add(it.id);
   if (tpl?.draft) toast("양식을 꾸민 뒤 위쪽 '양식으로 저장'을 눌러 주세요", 'ok');
   else if (tpl) toast(`'${tpl.name}' 양식으로 새 문서를 만들었어요`, 'ok');
   location.hash = `#/w/${it.id}/edit`;
@@ -333,7 +342,7 @@ async function makeTemplate(type, folderId) {
     title: '새 양식 만들기',
     body: `<p class="muted small">${icon('info', 13)} 어떤 틀에서 시작할까요? 프로필 항목·챕터·디자인을 마음대로 꾸민 뒤 <b>양식으로 저장</b>을 누르면 다음부터 새 문서를 만들 때 고를 수 있어요.</p>
       <div class="tpl-list"><button class="tpl-card" data-b="blank">${icon('file', 20)}<div><b>백지</b><span>아무것도 없는 상태에서 직접 만들어요.</span></div></button>
-      ${builtinsOf(type).map((b) => `<button class="tpl-card" data-b="${b.id}">${icon(b.icon, 20)}<div><b>${esc(b.name)}</b><span>${esc(b.desc)}</span></div></button>`).join('')}</div>`,
+      ${builtinsOf(type).filter((b) => !b.html).map((b) => `<button class="tpl-card" data-b="${b.id}">${icon(b.icon, 20)}<div><b>${esc(b.name)}</b><span>${esc(b.desc)}</span></div></button>`).join('')}</div>`,
     onOpen: (w, close) => w.querySelector('.tpl-list').addEventListener('click', (e) => { const b = e.target.closest('[data-b]'); if (b) close(b.dataset.b); }),
   });
   if (!base) return;
@@ -414,7 +423,7 @@ async function copyMenu(it) {
 }
 
 // 새 문서를 만들 때 양식 고르기 (manage: 목록 화면의 '양식 관리' — 고르기 대신 이름 바꾸기·삭제만)
-export function pickTemplate(type, { manage = false, apply = false } = {}) {
+export function pickTemplate(type, { manage = false, apply = false, noMake = false } = {}) {
   const label = TYPES[type].label;
   const draw = (w) => {
     const list = templatesOf(type);
@@ -426,7 +435,7 @@ export function pickTemplate(type, { manage = false, apply = false } = {}) {
       ${list.map((t) => `<div class="tpl-card" ${manage ? '' : `data-pick="${t.id}" role="button" tabindex="0"`}>${icon('layout-template', 20)}<div><b>${esc(t.name)}</b><span>${esc(t.category || '분류 없음')} · ${esc((t.at || '').slice(0, 10))}</span></div>
         <span class="tpl-ops"><button class="icon-btn sm" data-ren="${t.id}" title="이름 바꾸기" aria-label="이름 바꾸기">${icon('pencil', 14)}</button><button class="icon-btn sm" data-rm="${t.id}" title="삭제" aria-label="삭제">${icon('trash', 14)}</button></span></div>`).join('')}
       ${manage && !list.length ? `<p class="muted small">아직 저장한 양식이 없어요.</p>` : ''}
-      ${manage ? '' : `<button class="tpl-card tpl-make" data-pick="make">${icon('plus', 20)}<div><b>새 양식 만들기</b><span>항목·챕터·디자인을 직접 꾸며 나만의 양식을 만들어요.</span></div></button>`}`;
+      ${manage || noMake ? '' : `<button class="tpl-card tpl-make" data-pick="make">${icon('plus', 20)}<div><b>새 양식 만들기</b><span>항목·챕터·디자인을 직접 꾸며 나만의 양식을 만들어요.</span></div></button>`}`;
   };
   return modal({
     title: manage ? `${label} 양식 관리` : apply ? '양식 고르기' : `양식으로 새 ${label} 문서`,
@@ -648,7 +657,7 @@ export function renderEdit(root, id) {
       <button class="btn ghost sm" id="as-tpl" title="이 문서의 틀을 양식으로 저장">${icon('layout-template', 16)}<span>양식으로 저장</span></button>
       ${helpBtn('wiki-edit', { label: '사용법' })}
     </div>
-    ${!it.data.tplDraft && isBlank(model) ? `<div class="tpl-draft" id="blank-tip">${icon('file', 16)}<span>백지에서 시작해요. 바로 써도 되고, <b>위키 형식</b>이나 <b>일반 캐릭터 소개</b> 같은 양식을 골라 시작할 수도 있어요.</span><button class="btn primary sm" id="apply-tpl">${icon('layout-template', 15)}<span>양식 고르기</span></button></div>` : ''}
+    ${!it.data.tplDraft && isBlank(model) ? `<div class="tpl-draft" id="blank-tip">${icon('file', 16)}<span>백지에서 시작해요. 바로 써도 되고, <b>위키 형식</b>, <b>HTML 직접 입력</b> 같은 양식을 골라 시작할 수도 있어요.</span><button class="btn primary sm" id="apply-tpl">${icon('layout-template', 15)}<span>양식 고르기</span></button></div>` : ''}
     ${it.data.tplDraft ? `<div class="tpl-draft">${icon('layout-template', 16)}<span>새 양식을 만드는 중이에요. 항목 이름·챕터·디자인을 꾸민 뒤 <b>양식으로 저장</b>을 누르세요. 저장하면 이 초안 문서는 지울 수 있어요.</span><button class="btn primary sm" id="as-tpl2">${icon('check', 15)}<span>양식으로 저장</span></button></div>` : ''}
     <div class="nw-bars" id="nw-bars">
     <div class="nw-fbar" role="toolbar" aria-label="위키 서식 도구">
@@ -851,6 +860,23 @@ export function renderEdit(root, id) {
   });
   bar.addEventListener('click', () => E.release());
 
+  // 문서 본문 전체를 HTML 로 쓰기 ('HTML 직접 입력' 양식)
+  async function htmlWhole() {
+    let el = elDoc.querySelector('[data-free]');
+    if (!el) {
+      if (!isBlank(model) && model.chapters?.length) return toast('챕터가 있는 위키 문서예요. 챕터 본문을 누르고 </> 버튼으로 칸마다 HTML을 넣어주세요');
+      Object.assign(model, blankModel(it.type, R.plainText(model.title || '')), { title: model.title });
+      rerender(); el = elDoc.querySelector('[data-free]');
+      if (!el) return;
+    }
+    const r = await htmlDialog({ clean: R.sanitize, current: cleanEditable(el), whole: '본문 전체를', previewClass: 'hi-wiki', only: 'replace' });
+    if (!r) return;
+    el.innerHTML = r.html.trim() ? r.html : '<p><br></p>';
+    pull(el); renumber(); commit();
+    root.querySelector('#blank-tip')?.remove();
+    toast('HTML을 적용했어요. 나중에 본문을 누르고 </> 버튼으로 다시 고칠 수 있어요', 'ok');
+  }
+
   // HTML 직접 넣기: 커서 자리에 넣거나, 커서가 있는 칸(챕터 본문·자유 칸) 전체를 HTML 로 고침
   async function htmlInput() {
     const host = E.activeHost();
@@ -1014,8 +1040,9 @@ export function renderEdit(root, id) {
   const applyBtn = root.querySelector('#apply-tpl');
   if (applyBtn) applyBtn.onclick = async () => {
     syncActive();
-    const v = await pickTemplate(it.type, { apply: true });
+    const v = await pickTemplate(it.type, { apply: true, noMake: !!it.room });
     if (!v || v === 'blank') return;
+    if (v.html) return htmlWhole();
     if (v.make) { commit(); return makeTemplate(it.type, (get(it.id)?.data.folders || [])[0]); }
     if (!isBlank(model) && !(await confirmBox('지금까지 쓴 본문이 양식으로 바뀌어요. 계속할까요?', '양식 적용', true))) return;
     const title = model.title;
@@ -1284,5 +1311,6 @@ export function renderEdit(root, id) {
 
   rerender();
   if (!plain(model.title)) setTimeout(() => { const ttl = elDoc.querySelector('.nw-doc-title'); if (ttl) { ttl.focus(); } }, 50);
+  if (htmlStart.delete(it.id)) setTimeout(htmlWhole, 50);
   return { cleanup: () => { document.removeEventListener('selectionchange', onSel); detachDrag(); imgRs.destroy(); commit(); E.clearSelection(); } };
 }
