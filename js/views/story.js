@@ -51,6 +51,7 @@ export function renderEdit(root, id, q) {
   let chId = q.get('ch') || d.lastCh || d.chapters[0].id;
   let ch = d.chapters.find((c) => c.id === chId) || d.chapters[0];
   chId = ch.id;
+  const blankCh = !htmlToText(ch.html || '').trim() && !/<(img|hr|table)\b/i.test(ch.html || '');
   const total = () => d.chapters.reduce((n, c) => n + countText(htmlToText(c.html)).noSpace, 0);
 
   root.innerHTML = `
@@ -94,6 +95,7 @@ export function renderEdit(root, id, q) {
       </aside>
       <div class="se-main">
         <input class="ch-title-in" id="ch-title" value="${esc(ch.title || '')}" placeholder="회차 제목" maxlength="80">
+        ${blankCh ? `<div class="tpl-draft" id="html-tip">${icon('code-xml', 16)}<span>빈 회차예요. 바로 써도 되고, <b>HTML 직접 입력</b>으로 이 회차 전체를 HTML 코드로 쓸 수도 있어요.</span><button class="btn primary sm" id="html-start">${icon('code-xml', 15)}<span>HTML 직접 입력</span></button></div>` : ''}
         <div id="s-ed"></div>
         ${commentsPanel(it, '현재 회차')}
       </div>
@@ -110,6 +112,7 @@ export function renderEdit(root, id, q) {
     html: ch.html,
     placeholder: '이야기를 시작해보세요…',
     onChange: (html) => {
+      if (htmlToText(html).trim()) root.querySelector('#html-tip')?.remove();
       update(it.id, (dd) => { const c = dd.chapters.find((x) => x.id === chId); if (c) c.html = html; dd.lastCh = chId; return dd; }, { silent: true });
       const li = root.querySelector(`[data-ch="${chId}"] .ch-c`);
       if (li) li.textContent = countText(htmlToText(html)).noSpace.toLocaleString();
@@ -118,6 +121,10 @@ export function renderEdit(root, id, q) {
     },
   });
   startCount(`s:${it.id}:${chId}`, htmlToText(ch.html || ''));
+  root.querySelector('#html-start')?.addEventListener('click', async () => {
+    const r = await ed.openHtml('replace');
+    if (r) { root.querySelector('#html-tip')?.remove(); ed.flush(); toast('HTML을 적용했어요. 나중에 툴바의 </> 버튼으로 다시 고칠 수 있어요', 'ok'); }
+  });
 
   const go = (cId) => { ed.flush(); location.hash = `#/s/${it.id}?ch=${cId}`; };
   root.querySelector('.ch-list').addEventListener('click', (e) => { const li = e.target.closest('[data-ch]'); if (li) go(li.dataset.ch); });

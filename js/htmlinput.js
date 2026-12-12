@@ -35,19 +35,19 @@ export function prettyHtml(html) {
  * @param {string} [o.previewClass] 미리보기 상자에 붙일 클래스
  * @returns {Promise<{mode:'insert'|'replace', html:string}|null>}
  */
-export function htmlDialog({ clean, current = null, whole = '전체', previewClass = '' }) {
-  let mode = 'insert';
+export function htmlDialog({ clean, current = null, whole = '전체', previewClass = '', only = '' }) {
   const canReplace = current != null;
+  let mode = only === 'replace' && canReplace ? 'replace' : 'insert';
   const src = canReplace ? prettyHtml(current) : '';
   // 먼저 DOMPurify 로 동작 코드를 걷어낸 뒤(바깥과 떨어진 문서에서 읽어서 아무것도 실행되지 않음) 편집기별 규칙으로 한 번 더 거름
   const purify = (h) => (window.DOMPurify ? window.DOMPurify.sanitize(h, { ADD_TAGS: ['iframe'], ADD_ATTR: ['allow', 'allowfullscreen', 'frameborder', 'target'], FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'] }) : esc(h));
   const out = (w) => tidyHtml(clean(purify(w.querySelector('#hi-code').value || '')));
   return modal({
-    title: 'HTML 넣기',
+    title: only === 'replace' ? 'HTML 직접 입력' : 'HTML 넣기',
     wide: true,
     help: 'html',
     body: `<div class="htmlin">
-      ${canReplace ? `<div class="seg full" id="hi-mode"><button type="button" class="on" data-m="insert">커서 자리에 넣기</button><button type="button" data-m="replace">${esc(whole)} HTML로 고치기</button></div>` : ''}
+      ${canReplace && !only ? `<div class="seg full" id="hi-mode"><button type="button" class="on" data-m="insert">커서 자리에 넣기</button><button type="button" data-m="replace">${esc(whole)} HTML로 고치기</button></div>` : ''}
       <textarea class="input hi-code" id="hi-code" rows="10" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='예: &lt;p style="text-align:center;color:#8e4ec6"&gt;가운데 보라색 글&lt;/p&gt;'></textarea>
       <p class="muted small">글자 꾸밈은 <code>style="…"</code> 로 넣어주세요. 안전을 위해 <b>스크립트·onclick 같은 동작 코드·&lt;style&gt; 태그</b>는 자동으로 빠져요.</p>
       <label class="lbl">미리보기</label>
@@ -56,6 +56,7 @@ export function htmlDialog({ clean, current = null, whole = '전체', previewCla
     onOpen: (w) => {
       const ta = w.querySelector('#hi-code');
       const prev = w.querySelector('#hi-prev');
+      if (mode === 'replace') { ta.value = src; setTimeout(() => draw(), 0); }
       const draw = () => {
         const h = out(w);
         prev.innerHTML = h.trim() ? h : '<p class="muted small">위에 HTML을 쓰면 여기에 보여요.</p>';

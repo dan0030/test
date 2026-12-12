@@ -193,21 +193,24 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
         return;
       }
       case 'symbol': return palette(b, SYMBOLS, (s) => exec('insertText', s), true);
-      case 'html': {
-        saveSel();
-        const r = await htmlDialog({ clean: sanitize, current: sanitize(area.innerHTML), whole: compact ? '전체를' : '이 회차 전체를', previewClass: 'ed-area' });
-        if (!r) return;
-        if (r.mode === 'replace') { imgRs.hide(); area.innerHTML = r.html.trim() ? r.html : '<p><br></p>'; savedRange = null; changed(); }
-        else if (BLOCK_RE.test(r.html)) insertBlocks(r.html);
-        else exec('insertHTML', r.html);
-        if (/<img[^>]+src="data:image/.test(r.html)) uploadDomImages(area).then((n) => { if (n) changed(); });
-        return;
-      }
+      case 'html': return openHtml();
       case 'find': return findReplace();
       case 'focus': host.classList.toggle('focus-mode'); document.body.classList.toggle('ed-focus', host.classList.contains('focus-mode')); b.classList.toggle('on'); return;
       default: exec(cmd);
     }
   });
+
+  // HTML 넣기 창. only='replace' 면 글 전체를 HTML 로 쓰는 창만 (새 글의 'HTML 직접 입력')
+  async function openHtml(only = '') {
+    saveSel();
+    const r = await htmlDialog({ clean: sanitize, current: sanitize(area.innerHTML), whole: compact ? '전체를' : '이 회차 전체를', previewClass: 'ed-area', only });
+    if (!r) return null;
+    if (r.mode === 'replace') { imgRs.hide(); area.innerHTML = r.html.trim() ? r.html : '<p><br></p>'; savedRange = null; changed(); }
+    else if (BLOCK_RE.test(r.html)) insertBlocks(r.html);
+    else exec('insertHTML', r.html);
+    if (/<img[^>]+src="data:image/.test(r.html)) uploadDomImages(area).then((n) => { if (n) changed(); });
+    return r;
+  }
   $('.ed-toolbar', host).addEventListener('click', release);
 
   $('.ed-toolbar', host).addEventListener('change', (e) => {
@@ -296,6 +299,7 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
     setStatus: (t) => { $('.st-save', host).innerHTML = t; },
     focus: () => area.focus(),
     flush: () => onChange?.(sanitize(area.innerHTML)),
+    openHtml,
     destroy: () => { imgRs.destroy(); document.body.classList.remove('ed-focus'); document.removeEventListener('selectionchange', onSelChange); },
   };
 }
