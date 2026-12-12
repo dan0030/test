@@ -236,7 +236,7 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
       <div class="ic-body">
         <div class="ic-top">${VIS[p.visibility] && p.visibility !== 'public' ? `<span class="type-tag">${icon(VIS[p.visibility][0], 13)} ${VIS[p.visibility][1]}</span>` : ''}${p.imported ? `<span class="type-tag" title="개인 작업실에서 복사해 온 글">${icon('download', 13)} 불러옴</span>` : ''}${p.edit_mode === 'members' && p.can_edit ? `<span class="type-tag">${icon('users', 13)} 함께 편집</span>` : ''}</div>
         <h4>${esc(p.title || '제목 없음')}</h4>
-        <p>${esc(p.summary || '')}</p>
+        <p>${esc(unent(p.summary))}</p>
         <div class="ic-foot"><span class="muted">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)}</span></div>
       </div>
     </a>`;
@@ -250,6 +250,10 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
   body.querySelector('[data-imp]')?.addEventListener('click', async () => { if (await importDialog(roomId, f, kind)) reload(); });
 }
 
+// 서버 요약은 글 HTML에서 태그만 뗀 것이라 &lt; 같은 표기가 남아 있음: 글자로 되돌린 뒤 esc()로 다시 감쌈
+// (DOMParser 문서는 화면에 붙지 않아 스크립트가 실행되지 않음)
+const unent = (s) => (s && s.includes('&') ? new DOMParser().parseFromString(s, 'text/html').documentElement.textContent : s || '');
+
 // 메모: 개인 페어 폴더의 메모 탭과 같은 포스트잇 모양 (색은 글마다 정해진 색)
 const MEMO_COLORS = ['#fff7c2', '#ffe0e6', '#dff5d8', '#dbeeff', '#ece2ff', '#ffe6cc', '#f1f1f1'];
 const memoColor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) | 0; return MEMO_COLORS[Math.abs(h) % MEMO_COLORS.length]; };
@@ -258,7 +262,7 @@ function memoTab(body, roomId, f, list, canEdit, reload) {
   const note = (p) => {
     const locked = p.visibility === 'password' && !p.mine;
     const title = p.title || '';
-    const sum = p.summary || '';
+    const sum = unent(p.summary);
     // 빠른 메모는 첫 줄이 제목이라 본문 앞부분과 겹치면 한 번만 보여 줌
     const rest = title && sum.startsWith(title) ? sum.slice(title.length).trim() : sum;
     return `<a class="memo room-memo" style="background:${memoColor(p.id)}" href="#/room/${esc(roomId)}/p/${esc(p.id)}">
