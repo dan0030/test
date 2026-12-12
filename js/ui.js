@@ -33,8 +33,10 @@ function hookPurify() {
 }
 
 // 리치 텍스트 정화 (XSS 방지)
-const ALLOWED_TAGS = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'span', 'div', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'ul', 'ol', 'li', 'hr', 'img', 'a', 'font', 'mark', 'sub', 'sup', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'ruby', 'rt', 'rp', 'figure', 'figcaption'];
-const ALLOWED_ATTR = ['data-src', 'style', 'href', 'src', 'alt', 'title', 'color', 'size', 'face', 'class', 'data-wiki', 'colspan', 'rowspan', 'width', 'height', 'target', 'rel'];
+const ALLOWED_TAGS = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'span', 'div', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'ul', 'ol', 'li', 'hr', 'img', 'a', 'font', 'mark', 'sub', 'sup', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'ruby', 'rt', 'rp', 'figure', 'figcaption',
+  'h5', 'h6', 'small', 'del', 'ins', 'code', 'pre', 'details', 'summary', 'caption', 'tfoot', 'colgroup', 'col', 'dl', 'dt', 'dd', 'center', 'abbr', 'q', 'cite', 'kbd'];
+const ALLOWED_ATTR = ['data-src', 'style', 'href', 'src', 'alt', 'title', 'color', 'size', 'face', 'class', 'data-wiki', 'colspan', 'rowspan', 'width', 'height', 'target', 'rel',
+  'open', 'align', 'valign', 'bgcolor', 'border', 'cellpadding', 'cellspacing', 'span', 'lang', 'dir'];
 export function sanitize(html) {
   if (!window.DOMPurify) return esc(html);
   hookPurify();

@@ -3,6 +3,7 @@ import { openColorPopover } from './colors.js';
 import { saveImage, uploadDomImages } from './images.js';
 import { helpBtn } from './help.js';
 import { attachImageResize } from './imgresize.js';
+import { htmlDialog } from './htmlinput.js';
 import { icon, esc, sanitize, htmlToText, countText, modal, toast, pickFile, debounce, imgAttrs, $ } from './ui.js';
 
 const TEXT_COLORS = ['#222222', '#666666', '#b0b0b0', '#e5484d', '#f76b15', '#d6a100', '#30a46c', '#0090ff', '#3e63dd', '#8e4ec6', '#d6409f', '#ffffff'];
@@ -15,6 +16,7 @@ const FONTS = [
   ['고정폭', '"D2Coding",ui-monospace,monospace'],
 ];
 
+const BLOCK_RE = /<(p|div|h[1-6]|ul|ol|table|blockquote|hr|pre|details|figure|dl|center|section|article)\b/i;
 const btn = (cmd, ic, label, extra = '') => `<button type="button" class="tb" data-cmd="${cmd}" ${extra} title="${label}" aria-label="${label}">${icon(ic, 18)}</button>`;
 
 export function createEditor(host, { html = '', onChange, placeholder = '여기에 글을 써보세요…', compact = false } = {}) {
@@ -44,7 +46,7 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
         ${btn('insertUnorderedList', 'list', '글머리 목록')}${btn('insertOrderedList', 'list-ordered', '번호 목록')}
         ${btn('hr', 'minus', '구분선')}${btn('image', 'image', '이미지 넣기')}${btn('link', 'link', '링크')}
         ${compact ? '' : btn('ruby', 'languages', '윗주(루비) 달기')}
-        ${btn('symbol', 'smile', '특수문자·기호')}
+        ${btn('symbol', 'smile', '특수문자·기호')}${btn('html', 'code-xml', 'HTML 넣기')}
       </div>
       <div class="tb-group">
         ${btn('removeFormat', 'remove-formatting', '서식 지우기')}
@@ -191,6 +193,16 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
         return;
       }
       case 'symbol': return palette(b, SYMBOLS, (s) => exec('insertText', s), true);
+      case 'html': {
+        saveSel();
+        const r = await htmlDialog({ clean: sanitize, current: sanitize(area.innerHTML), whole: compact ? '전체를' : '이 회차 전체를', previewClass: 'ed-area' });
+        if (!r) return;
+        if (r.mode === 'replace') { imgRs.hide(); area.innerHTML = r.html.trim() ? r.html : '<p><br></p>'; savedRange = null; changed(); }
+        else if (BLOCK_RE.test(r.html)) insertBlocks(r.html);
+        else exec('insertHTML', r.html);
+        if (/<img[^>]+src="data:image/.test(r.html)) uploadDomImages(area).then((n) => { if (n) changed(); });
+        return;
+      }
       case 'find': return findReplace();
       case 'focus': host.classList.toggle('focus-mode'); document.body.classList.toggle('ed-focus', host.classList.contains('focus-mode')); b.classList.toggle('on'); return;
       default: exec(cmd);
@@ -205,6 +217,25 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
     if (s.dataset.sel === 'size' && s.value) { exec('fontSize', s.value); s.value = ''; }
     if (s.dataset.sel === 'font') exec('fontName', s.value || 'inherit');
   });
+
+  // 문단·상자 같은 블록 HTML 은 커서가 있는 문단 바로 뒤에 통째로 넣음
+  // (insertHTML 로 넣으면 문단 안에서 상자가 쪼개져 모양이 깨짐)
+  function insertBlocks(h) {
+    restoreSel();
+    const s = window.getSelection();
+    let node = s.rangeCount ? s.getRangeAt(0).startContainer : null;
+    while (node && node.parentNode && node.parentNode !== area) node = node.parentNode;
+    if (!node || node.parentNode !== area) node = null;
+    const t = document.createElement('template'); t.innerHTML = h;
+    const tail = document.createElement('p'); tail.innerHTML = '<br>';
+    t.content.appendChild(tail);
+    const empty = node && node.nodeType === 1 && !node.textContent.trim() && !node.querySelector('img,hr');
+    if (node) area.insertBefore(t.content, node.nextSibling); else area.appendChild(t.content);
+    if (empty) node.remove();
+    const rg = document.createRange(); rg.setStart(tail, 0); rg.collapse(true);
+    s.removeAllRanges(); s.addRange(rg);
+    saveSel(true); changed();
+  }
 
   function palette(anchor, list, pick, isText = false) {
     document.querySelectorAll('.ed-pop').forEach((p) => p.remove());

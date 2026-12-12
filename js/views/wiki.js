@@ -7,6 +7,7 @@ import { itemCard, folderBadge, folderPicker, bindFolderPicker, bookmarkBtn, bin
 import { openColorPopover } from '../colors.js';
 import { helpBtn } from '../help.js';
 import { formDialog } from '../form.js';
+import { htmlDialog } from '../htmlinput.js';
 
 // 각주 내용(꾸밈 HTML)의 글자만 — 비었는지 확인용
 const noteText = (html) => (new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html').body.textContent || '').trim();
@@ -657,7 +658,7 @@ export function renderEdit(root, id) {
         <select class="tb-select" data-sel="size" title="글자 크기" aria-label="글자 크기"><option value="">크기</option>${[12, 13, 14, 15, 16, 18, 20, 24, 28, 32].map((n) => `<option value="${n}">${n}px</option>`).join('')}</select></div>
       <div class="tb-group">${TB('ul', 'list', '글머리 목록')}${TB('ol', 'list-ordered', '번호 목록')}${TB('left', 'text-align-start', '왼쪽 정렬')}${TB('center', 'text-align-center', '가운데 정렬')}${TB('right', 'text-align-end', '오른쪽 정렬')}</div>
       <div class="tb-group">${TB('link', 'link', '링크')}${TB('wikilink', 'book-marked', '문서 링크 [[ ]]')}${TB('image', 'image', '사진')}${TB('table', 'table', '표')}</div>
-      <div class="tb-group">${TB('quote', 'quote', '인용구', '인용')}${TB('notice', 'triangle-exclamation-point', '경고·안내 문구', '경고문')}${TB('fn', 'superscript', '각주', '각주')}${TB('spoiler', 'eye-off', '스포일러 가리기', '스포')}${TB('hr', 'minus', '구분선')}</div>
+      <div class="tb-group">${TB('quote', 'quote', '인용구', '인용')}${TB('notice', 'triangle-exclamation-point', '경고·안내 문구', '경고문')}${TB('fn', 'superscript', '각주', '각주')}${TB('spoiler', 'eye-off', '스포일러 가리기', '스포')}${TB('hr', 'minus', '구분선')}${TB('html', 'code-xml', 'HTML 넣기')}</div>
       <div class="tb-group">${TB('clear', 'remove-formatting', '서식 지우기')}</div>
     </div>
     <div class="nw-tbar" id="nw-tbar" hidden>
@@ -844,10 +845,30 @@ export function renderEdit(root, id) {
         if (el) syncActive(); return;
       }
       case 'hr': E.insertBlock('<hr>'); syncBlocks(); return;
+      case 'html': return htmlInput();
       default:
     }
   });
   bar.addEventListener('click', () => E.release());
+
+  // HTML 직접 넣기: 커서 자리에 넣거나, 커서가 있는 칸(챕터 본문·자유 칸) 전체를 HTML 로 고침
+  async function htmlInput() {
+    const host = E.activeHost();
+    const snap = E.snapshot();
+    const big = host && (host.classList.contains('nw-body') || host.hasAttribute('data-free'));
+    const r = await htmlDialog({ clean: R.sanitize, current: big ? cleanEditable(host) : null, whole: '이 칸 전체를', previewClass: 'hi-wiki' });
+    E.restore(snap);
+    if (!r) return;
+    if (r.mode === 'replace' && host) {
+      host.innerHTML = r.html.trim() ? r.html : '<p><br></p>';
+      pull(host); renumber(); return;
+    }
+    if (!r.html.trim()) return;
+    // 블록이 섞여 있으면 블록으로, 글자만이면 글 사이에 넣음
+    const isBlock = /<(p|div|h[1-6]|ul|ol|li|table|blockquote|hr|pre|details|figure|iframe|section)\b/i.test(r.html);
+    if (isBlock) { if (!E.insertBlock(`<div>${r.html}</div>`)) return toast('본문에 커서를 두고 다시 시도하세요'); syncBlocks(); }
+    else { E.insertHtml(r.html); syncActive(); }
+  }
 
   async function figureDialog(cur) {
     const snap = E.snapshot();
