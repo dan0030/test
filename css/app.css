@@ -1655,3 +1655,12 @@ body.ld-drag-on, body.ld-drag-on * { cursor: grabbing !important; user-select: n
 .hl-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .hl-quick .fchip:not(.on) { opacity: .6; }
 @media (max-width: 860px) { .hl-wide { display: none; } }
+
+/* HTML 직접 넣기 창 */
+.htmlin { display: flex; flex-direction: column; gap: 10px; }
+.htmlin .hi-code { font-family: "D2Coding", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-all; tab-size: 2; min-height: 180px; }
+.htmlin code { font-family: ui-monospace, monospace; font-size: .92em; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+.htmlin .hi-prev { border: 1px dashed var(--line); border-radius: 10px; max-height: 260px; overflow: auto; background: var(--surface); }
+.htmlin .hi-prev.ed-area { min-height: 80px; padding: 14px 16px; font-size: 15px; }
+.htmlin .hi-prev.hi-wiki { padding: 14px 16px; background: #fff; color: #222; }
+.htmlin .hi-prev.hi-wiki img, .htmlin .hi-prev img { max-width: 100%; }
