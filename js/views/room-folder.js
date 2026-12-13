@@ -13,9 +13,10 @@ import { renderPhotos } from './folder-extras.js';
 import { EDITOR_KINDS, cleanDocData } from './room-docs.js';
 import { linkImported } from './room-link.js';
 import { rpc } from './room-rpc.js';
+import { getViewMode, viewSwitch, bindViewSwitch, mountArchive, roomSource, renderArchiveEditor } from './ssul-archive.js';
 
 const sb = () => store.sb;
-const FOLDER_KEYS = ['title', 'desc', 'color', 'emoji', 'iconImg', 'members', 'locked'];
+const FOLDER_KEYS = ['title', 'desc', 'color', 'emoji', 'iconImg', 'members', 'locked', 'ssulArchive']; // ssulArchive: 썰 아카이브 꾸미기
 const DOC_TABS = ['character', 'world', 'story', 'plot', 'ssul', 'memo'];
 const roomRefs = (v) => new Set(JSON.stringify(v || {}).match(/rimg:[\w-]+\/[\w.-]+/g) || []);
 const ERR = {
@@ -29,6 +30,7 @@ const ERR = {
   room_post_too_big: '글이 너무 길어요 (한 글 최대 약 500KB).',
   room_folder_locked: '폴더를 만든 사람과 폴더 관리자만 고칠 수 있게 잠긴 폴더예요.',
   room_folder_creator_only: '폴더를 만든 사람만 폴더 관리자를 정할 수 있어요.',
+  room_bad_value: '저장하지 못했어요. 썰 아카이브 꾸미기는 사이트 관리자가 서버 설정(SQL)을 마친 뒤에 저장돼요.',
 };
 const errMsg = (e) => { const m = e?.message || String(e || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'; };
 const VIS = { public: ['globe', '공개'], private: ['eye-off', '비공개'], password: ['lock', '비밀번호'] };
@@ -193,6 +195,22 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
   return { cleanup: () => { ctx.alive = false; ctx.f?.room.flush(); } };
 }
 
+// ---------------- 썰 아카이브 꾸미기 (폴더 안 썰) ----------------
+export function renderRoomSsulArchive(root, roomId, fid) {
+  const ctx = { alive: true, f: null, ed: null };
+  root.innerHTML = '<p class="muted">불러오는 중…</p>';
+  (async () => {
+    let r;
+    try { r = await rpc('room_pfolder_get', { p_folder: fid }); } catch (e) { if (ctx.alive) root.innerHTML = emptyState('folder-x', '폴더를 열 수 없어요', errMsg(e), `<a class="btn primary" href="#/room/${esc(roomId)}">작업실로</a>`); return; }
+    if (!ctx.alive) return;
+    const f = folderObj(roomId, r);
+    ctx.f = f;
+    const canEdit = !f.data.locked || r.mine || r.admin;
+    ctx.ed = renderArchiveEditor(root, roomSource(roomId, f, canEdit));
+  })();
+  return { cleanup: () => { ctx.alive = false; ctx.ed?.cleanup(); ctx.f?.room.flush(); } };
+}
+
 // 폴더 관리자 정하기 (폴더를 만든 사람만): 관리자는 폴더 안 비공개 글을 보고 고칠 수 있고, 잠긴 폴더도 고칠 수 있음
 async function managersDialog(roomId, r) {
   let room;
@@ -242,8 +260,24 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
     </a>`;
   };
   if (kind === 'memo') return memoTab(body, roomId, f, list, canEdit, reload);
-  body.innerHTML = list.length ? `${btns ? `<div class="toolbar-row">${btns}</div>` : ''}<div class="grid">${list.map(card).join('')}</div>`
-    : emptyState(t.icon, `이 폴더에 ${t.label}이(가) 없어요`, canEdit ? t.desc : '폴더를 만든 사람만 글을 추가할 수 있어요.', btns);
+  // 썰: 썰 백업 아카이브로 보기 / 기존 방식으로 보기
+  const mode = kind === 'ssul' ? getViewMode() : '';
+  if (mode === 'archive') {
+    const src = roomSource(roomId, f, canEdit);
+    body.innerHTML = `${viewSwitch('archive')}
+      <div class="toolbar-row" style="margin-top:4px">${btns}${canEdit ? `<a class="btn ghost" href="${src.editorHref}">${icon('palette', 18)} 아카이브 꾸미기</a>` : ''}</div>
+      <div id="rf-archive"></div>`;
+    bindViewSwitch(body, () => docTab(body, roomId, f, kind, posts, canEdit, reload));
+    mountArchive(body.querySelector('#rf-archive'), src);
+    body.querySelector('[data-add]')?.addEventListener('click', async () => {
+      try { const id = await rpc('room_post_new', { p_folder: f.id, p_kind: kind }); location.hash = `#/room/${roomId}/p/${id}/edit`; } catch (e) { toast(errMsg(e), 'error'); }
+    });
+    body.querySelector('[data-imp]')?.addEventListener('click', async () => { if (await importDialog(roomId, f, kind)) reload(); });
+    return;
+  }
+  body.innerHTML = (mode ? viewSwitch(mode) : '') + (list.length ? `${btns ? `<div class="toolbar-row">${btns}</div>` : ''}<div class="grid">${list.map(card).join('')}</div>`
+    : emptyState(t.icon, `이 폴더에 ${t.label}이(가) 없어요`, canEdit ? t.desc : '폴더를 만든 사람만 글을 추가할 수 있어요.', btns));
+  if (mode) bindViewSwitch(body, () => docTab(body, roomId, f, kind, posts, canEdit, reload));
   body.querySelector('[data-add]')?.addEventListener('click', async () => {
     try { const id = await rpc('room_post_new', { p_folder: f.id, p_kind: kind }); location.hash = `#/room/${roomId}/${EDITOR_KINDS.includes(kind) ? 'd' : 'p'}/${id}/edit`; } catch (e) { toast(errMsg(e), 'error'); }
   });

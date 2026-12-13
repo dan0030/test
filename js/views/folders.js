@@ -75,7 +75,8 @@ export function renderFolder(root, id, q) {
   const items = inFolder(id, tab);
   const t = TYPES[tab];
   const addBtn = `<button class="btn primary" id="f-add">${icon('plus', 18)} 이 폴더에 ${t.label} 추가</button>`;
-  body.innerHTML = items.length ? `<div class="toolbar-row">${addBtn}</div><div class="grid">${items.map((i) => itemCard(i, { showType: false })).join('')}</div>` : emptyState(t.icon, `이 폴더에 ${t.label}이(가) 없어요`, t.desc, addBtn);
+  const extra = tab === 'ssul' && items.length ? `<a class="btn ghost" href="#/ssul?f=${id}&view=archive">${icon('layout-template', 18)} 아카이브로 보기</a>` : '';
+  body.innerHTML = items.length ? `<div class="toolbar-row">${addBtn}${extra}</div><div class="grid">${items.map((i) => itemCard(i, { showType: false })).join('')}</div>` : emptyState(t.icon, `이 폴더에 ${t.label}이(가) 없어요`, t.desc, addBtn);
   $('#f-add', body).onclick = () => {
     if (tab === 'character' || tab === 'world') newWiki(tab, id);
     if (tab === 'story') newStory(id);
