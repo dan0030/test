@@ -1,12 +1,13 @@
 // 썰 백업: 트위터 등에 풀었던 썰을 '토글'(접었다 펴는 칸)로 정리해 보관
 // - 문서 하나 = 제목 · 날짜 · 태그 · 토글 여러 개(소제목 + 내용)
 // - 목록은 제목 리스트 / 날짜별 / 태그별로 모아보기
-import { all, get, create, update } from '../store.js';
+import { all, get, create, update, settings } from '../store.js';
 import { icon, esc, emptyState, toast, confirmBox, timeAgo, debounce } from '../ui.js';
 import { pageHead, folderPicker, bindFolderPicker, bookmarkBtn, bindBookmark, tagInput, bindTags, deleteItem, folderFilter } from '../common.js';
 import { startCount, trackText } from '../stats.js';
 import { shareButton, bindShareButton } from '../share.js';
 import { richToolsHTML, bindRich, richOrText, cleanInlineHtml } from '../form.js';
+import { getViewMode, setViewMode, viewSwitch, bindViewSwitch, mountArchive, personalSource, exportDialog } from './ssul-archive.js';
 
 const tid = () => crypto.randomUUID().slice(0, 8);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -29,6 +30,9 @@ export function ssulSummary(it) {
 
 // ---------------- 목록 ----------------
 export function renderList(root, q) {
+  // 보기 방식: 썰 백업 아카이브(Carrd 스타일 페이지) / 기존 목록
+  if (q.get('view') === 'archive' || q.get('view') === 'classic') setViewMode(q.get('view'));
+  if (getViewMode() === 'archive') return renderArchiveList(root, q);
   const view = ['title', 'date', 'tag'].includes(q.get('v')) ? q.get('v') : 'date';
   const s = (q.get('q') || '').trim().toLowerCase();
   const tag = q.get('tag') || '';
@@ -72,6 +76,7 @@ export function renderList(root, q) {
 
   root.innerHTML = `
     ${pageHead('scroll-text', '썰 백업', '풀었던 썰을 토글로 정리해 두고, 날짜·태그·제목으로 모아봐요.', `<button class="btn primary" id="ss-new">${icon('plus', 18)} 새 썰</button>`)}
+    ${viewSwitch('classic')}
     ${folderFilter(f)}
     <div class="ssul-bar">
       <div class="seg">${[['date', 'calendar', '날짜별'], ['tag', 'tag', '태그별'], ['title', 'list', '제목 리스트']].map(([k, ic, n]) => `<a class="seg-a ${view === k ? 'on' : ''}" href="${qs({ v: k === 'date' ? '' : k })}">${icon(ic, 14)} ${n}</a>`).join('')}</div>
@@ -80,7 +85,23 @@ export function renderList(root, q) {
     ${allTags.size ? `<div class="filter-row">${icon('tag', 15)}<a class="fchip ${!tag ? 'on' : ''}" href="${qs({ tag: '' })}">모든 태그</a>${[...allTags].sort((a, b) => b[1] - a[1]).map(([t, n]) => `<a class="fchip ${tag === t ? 'on' : ''}" href="${qs({ tag: t })}">#${esc(t)} <span class="muted">${n}</span></a>`).join('')}</div>` : ''}
     ${body}`;
   root.querySelectorAll('#ss-new,#ss-new2').forEach((b) => (b.onclick = () => newSsul(f)));
+  bindViewSwitch(root, () => renderList(root, q));
   root.querySelector('#ss-s').onsubmit = (e) => { e.preventDefault(); location.hash = qs({ q: e.target.q.value.trim() }); };
+}
+
+// 아카이브로 보기: 기존 썰을 그대로 '썰 백업 아카이브' 페이지로 보여줌
+function renderArchiveList(root, q) {
+  const f = q.get('f') || '';
+  const src = personalSource(f);
+  root.innerHTML = `
+    ${pageHead('scroll-text', '썰 백업', '풀었던 썰을 아카이브 페이지로 모아봐요. 꾸미기에서 표지·디자인을 바꾸고 티스토리·HTML로 내보낼 수 있어요.',
+    `<button class="btn ghost" id="ss-export">${icon('file-code', 18)} HTML 코드 내보내기</button><a class="btn ghost" href="${src.editorHref}">${icon('palette', 18)} 아카이브 꾸미기</a><a class="btn primary" href="${src.editorLink('new')}">${icon('plus', 18)} 새 썰</a>`)}
+    ${viewSwitch('archive')}
+    ${folderFilter(f)}
+    <div id="ss-archive"></div>`;
+  root.querySelector('#ss-export').onclick = () => exportDialog(src);
+  bindViewSwitch(root, () => renderList(root, q));
+  mountArchive(root.querySelector('#ss-archive'), src);
 }
 
 // ---------------- 보기 ----------------
@@ -156,6 +177,7 @@ export function renderEdit(view, id) {
         <div class="row-inline"><label class="lbl" for="se-date">${icon('calendar', 14)} 날짜</label><input class="input" type="date" id="se-date" value="${esc(d.date || '')}" style="max-width:190px"></div>
         ${tagInput(it)}
         ${folderPicker(it)}
+        ${archiveFields(d)}
       </div>
       <div class="ssul-tools"><span class="muted small">${icon('info', 13)} 토글마다 소제목과 내용을 적어요. 보기 화면에서 눌러서 펼쳐 읽어요.</span><span class="grow"></span>
         <button class="btn ghost sm" id="se-foldall">${icon('chevrons-down-up', 15)}<span>모두 접기</span></button></div>
@@ -170,6 +192,7 @@ export function renderEdit(view, id) {
   root.addEventListener('input', (e) => {
     if (e.target.id === 'se-title') return save({ title: e.target.value });
     if (e.target.id === 'se-date') return save({ date: e.target.value });
+    if (e.target.id === 'se-sum') return save({ summary: e.target.value });
     const c = e.target.closest('[data-t]'); if (!c) return;
     if (e.target.classList.contains('se-t')) {
       setToggles((ts) => ts.map((t) => (t.id === c.dataset.t ? { ...t, title: e.target.value } : t)));
@@ -181,7 +204,11 @@ export function renderEdit(view, id) {
     } else return;
     track();
   });
-  root.addEventListener('change', (e) => { if (e.target.id === 'se-date') save({ date: e.target.value }); });
+  root.addEventListener('change', (e) => {
+    if (e.target.id === 'se-date') save({ date: e.target.value });
+    if (e.target.id === 'se-cat') save({ category: e.target.value });
+    if (e.target.id === 'se-pin') save({ pinned: e.target.checked });
+  });
   root.addEventListener('click', async (e) => {
     if (e.target.closest('#se-add')) {
       const nt = { id: tid(), title: '', body: '', open: true };
@@ -208,6 +235,19 @@ export function renderEdit(view, id) {
   });
   if (!it.data.title) root.querySelector('#se-title').focus();
   return { cleanup: () => trackText(countKey, fullText()) };
+}
+
+// 썰 백업 아카이브에서 쓰는 칸 (카테고리 · 목록 맨 위 고정 · 요약)
+function archiveFields(d) {
+  const cats = settings().data.ssulArchive?.categories || [];
+  const open = !!(d.category || d.pinned || d.summary);
+  return `<details class="se-arch" ${open ? 'open' : ''}><summary class="lbl">${icon('layout-template', 14)} 아카이브 설정 <span class="muted small">(카테고리 · 고정 · 요약)</span></summary>
+    <div class="row-inline"><label class="lbl" for="se-cat" style="margin:0">카테고리</label><select class="input" id="se-cat" style="max-width:220px">
+      ${[...cats.map((c) => [c.id, c.name]), ['', '미분류']].map(([v, n]) => `<option value="${esc(v)}" ${(cats.some((c) => c.id === d.category) ? d.category : '') === v ? 'selected' : ''}>${esc(n || '(이름 없음)')}</option>`).join('')}
+    </select><a class="btn ghost sm" href="#/ssul/archive/edit">${icon('palette', 14)}<span class="hide-m">카테고리 관리</span></a></div>
+    <label class="check"><input type="checkbox" id="se-pin" ${d.pinned ? 'checked' : ''}><span>아카이브 목록 맨 위에 고정</span></label>
+    <textarea class="input" id="se-sum" rows="2" maxlength="300" placeholder="요약 (선택) · 아카이브 카드에 보이는 미리보기 문구예요. 비워두면 본문 앞부분이 보여요.">${esc(d.summary || '')}</textarea>
+  </details>`;
 }
 
 export { timeAgo };

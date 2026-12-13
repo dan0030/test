@@ -9,7 +9,7 @@ import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce, TYP
 import { pageHead } from '../common.js';
 import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
 import { removeRoomFolder } from '../images.js';
-import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos } from './room-folder.js';
+import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos, renderRoomSsulArchive } from './room-folder.js';
 import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
 import { renderRoomWishes } from './room-wishes.js';
 import { dropPostLinks, dropRoomLinks, dropMissingRooms } from './room-link.js';
@@ -207,6 +207,7 @@ const TABS = [['folders', 'folder-heart', '페어 폴더'], ['wishes', 'gift', '
 export function renderRoom(root, parts, q) {
   if (!cloud()) { needCloud(root); return null; }
   const id = parts[1];
+  if (parts[2] === 'f' && parts[3] && parts[4] === 'ssul-archive') return renderRoomSsulArchive(root, id, parts[3], q);
   if (parts[2] === 'f' && parts[3]) return renderRoomFolderPage(root, id, parts[3], q);
   if (parts[2] === 'd' && parts[3]) { openDoc(root, id, parts[3], parts[4] || 'view'); return null; }
   if (parts[2] === 'p' && parts[4] === 'edit') return renderPostEdit(root, id, parts[3]);
