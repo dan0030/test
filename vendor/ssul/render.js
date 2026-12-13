@@ -696,7 +696,7 @@
     }
     var title = data.site.title || '썰 아카이브';
     return '<!DOCTYPE html>\n<html lang="ko">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-      '<title>' + esc(title) + '</title>\n<style>\nhtml,body{margin:0;padding:0;background:' + color(data.theme.bg, '#ececec') + '}\n' + css + '\n</style>\n</head>\n<body>\n' +
+      '<title>' + esc(title) + '</title>\n<style>\n' + css + '\nhtml,body{margin:0;padding:0;background:' + color(data.theme.bg, '#ececec') + '}\n</style>\n</head>\n<body>\n' +
       block + '\n' + script + '\n' + dataTag + '\n</body>\n</html>';
   }
 

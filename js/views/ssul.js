@@ -7,7 +7,7 @@ import { pageHead, folderPicker, bindFolderPicker, bookmarkBtn, bindBookmark, ta
 import { startCount, trackText } from '../stats.js';
 import { shareButton, bindShareButton } from '../share.js';
 import { richToolsHTML, bindRich, richOrText, cleanInlineHtml } from '../form.js';
-import { getViewMode, setViewMode, viewSwitch, bindViewSwitch, mountArchive, personalSource } from './ssul-archive.js';
+import { getViewMode, setViewMode, viewSwitch, bindViewSwitch, mountArchive, personalSource, exportDialog } from './ssul-archive.js';
 
 const tid = () => crypto.randomUUID().slice(0, 8);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -95,11 +95,11 @@ function renderArchiveList(root, q) {
   const src = personalSource(f);
   root.innerHTML = `
     ${pageHead('scroll-text', '썰 백업', '풀었던 썰을 아카이브 페이지로 모아봐요. 꾸미기에서 표지·디자인을 바꾸고 티스토리·HTML로 내보낼 수 있어요.',
-    `<a class="btn ghost" href="${src.editorHref}">${icon('palette', 18)} 아카이브 꾸미기</a><button class="btn primary" id="ss-new">${icon('plus', 18)} 새 썰</button>`)}
+    `<button class="btn ghost" id="ss-export">${icon('file-code', 18)} HTML 코드 내보내기</button><a class="btn ghost" href="${src.editorHref}">${icon('palette', 18)} 아카이브 꾸미기</a><a class="btn primary" href="${src.editorLink('new')}">${icon('plus', 18)} 새 썰</a>`)}
     ${viewSwitch('archive')}
     ${folderFilter(f)}
     <div id="ss-archive"></div>`;
-  root.querySelector('#ss-new').onclick = () => newSsul(f);
+  root.querySelector('#ss-export').onclick = () => exportDialog(src);
   bindViewSwitch(root, () => renderList(root, q));
   mountArchive(root.querySelector('#ss-archive'), src);
 }

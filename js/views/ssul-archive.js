@@ -5,7 +5,7 @@
 // - 편집기의 본문은 O-note 글자 꾸밈 도구(richToolsHTML/bindRich)를 그대로 씀
 // - 화면 미리보기는 sandbox iframe (스크립트는 되지만 O-note 화면·로그인 정보에는 손댈 수 없음)
 import { all, get, create, update, remove, settings, updateSettings } from '../store.js';
-import { icon, esc, toast, confirmBox, debounce, download, htmlToText, isRef, emptyState, pickFile } from '../ui.js';
+import { icon, esc, toast, confirmBox, debounce, download, htmlToText, isRef, emptyState, pickFile, modal } from '../ui.js';
 import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
 import { saveImage, saveRoomImage, inlineData } from '../images.js';
 import { rpc } from './room-rpc.js';
@@ -147,6 +147,7 @@ export function personalSource(folderId = '') {
     editHref: (id) => `#/ssul/${id}/edit`,
     listHref: `#/ssul${q}`,
     editorHref: `#/ssul/archive/edit${q}`,
+    editorLink: (post) => { const u = new URLSearchParams(); if (folderId) u.set('f', folderId); if (post) u.set('post', post); const t = u.toString(); return `#/ssul/archive/edit${t ? `?${t}` : ''}`; },
     saveImage: (file) => saveImage(file, 'content'),
   };
 }
@@ -238,6 +239,7 @@ export function roomSource(roomId, folder, canEdit) {
     editHref: (id) => `#/room/${roomId}/p/${id}/edit`,
     listHref: `${base}?tab=ssul`,
     editorHref: `${base}/ssul-archive/edit`,
+    editorLink: (post) => `${base}/ssul-archive/edit${post ? `?post=${encodeURIComponent(post)}` : ''}`,
     saveImage: (file) => saveRoomImage(roomId, file, 'content'),
   };
 }
@@ -292,9 +294,9 @@ export async function mountArchive(box, src) {
   const cfg = normConfig(src.getConfig(), src.name);
   const data = await buildData(cfg, posts);
   if (!box.isConnected) return;
-  const f = makeFrame({ auto: true, onEdit: (id) => { const p = posts.find((x) => x.id === id); location.hash = p && p.canEdit === false ? src.viewHref(id) : src.editHref(id); } });
+  const f = makeFrame({ auto: true, onEdit: (id) => { const p = posts.find((x) => x.id === id); location.hash = p && p.canEdit === false ? src.viewHref(id) : src.editorLink(id); } });
   f.className = 'sa-view-frame';
-  frameRender(f, src.key, data, { rid: cfg.site.rid, start: '', pad: '36px 12px 44px', edit: '✎ O-note에서 열기', fit: true });
+  frameRender(f, src.key, data, { rid: cfg.site.rid, start: '', pad: '36px 12px 44px', edit: '✎ 편집', fit: true });
   box.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'sa-view';
@@ -318,7 +320,7 @@ export function bindViewSwitch(root, redraw) {
 const PER_PAGE = [[4, '4편'], [6, '6편'], [8, '8편'], [10, '10편'], [12, '12편'], [16, '16편'], [20, '20편'], [30, '30편'], [50, '50편'], [0, '페이지 나누지 않기']];
 
 /** 아카이브 편집 화면: 왼쪽 탭(표지·목록·썰·카테고리·디자인·내보내기) + 오른쪽 미리보기 */
-export function renderArchiveEditor(view, src) {
+export function renderArchiveEditor(view, src, opts = {}) {
   const root = document.createElement('div');
   root.className = 'sa-editor';
   view.replaceChildren(root);
@@ -442,8 +444,7 @@ export function renderArchiveEditor(view, src) {
       ${lbl('본문')}${src.toggles ? '<p class="sa-hint" style="margin:-2px 0 8px">토글마다 소제목과 내용을 적어요. 아카이브에서는 소제목이 작은 제목으로 보여요.</p>' : ''}
       <div id="sa-parts">${p.parts.map((t, i, a) => partBox(t, i, a.length)).join('')}</div>
       ${src.toggles ? `<button type="button" class="btn ghost w sm" data-act="part-add">${icon('plus', 15)}<span>토글 추가</span></button>` : ''}
-      <div class="toolbar-row"><a class="btn ghost sm" href="${src.editHref(p.id)}">${icon('pencil', 15)}<span>썰 편집 화면에서 열기</span></a>
-        <button type="button" class="btn ghost sm danger" data-del-post="${esc(p.id)}">${icon('trash', 15)}<span>이 썰 삭제</span></button></div>`;
+      <div class="toolbar-row"><button type="button" class="btn ghost sm danger" data-del-post="${esc(p.id)}">${icon('trash', 15)}<span>이 썰 삭제</span></button></div>`;
   };
   const bulkForm = () => `<button type="button" class="btn ghost sm" data-act="back">${icon('arrow-left', 15)}<span>썰 목록</span></button>
     ${group('여러 개 한번에 추가', `<p class="sa-hint">썰과 썰 사이를 <b>===</b> 한 줄로 구분해 붙여넣으세요.<br>· 첫 줄은 제목이 돼요.<br>· 둘째 줄이 <b>#태그 #태그</b> 형식이면 태그로 들어가요.<br>· 둘째 줄이 <b>@2026-12-01</b> 형식이면 날짜로 들어가요.<br>· 본문의 <b>**굵게**</b> 같은 간단 서식은 O-note 꾸밈으로 바뀌어요.</p>
@@ -548,10 +549,10 @@ export function renderArchiveEditor(view, src) {
     root.innerHTML = `
       <div class="edit-head">
         <a class="btn ghost sm" href="${src.listHref}">${icon('arrow-left', 16)}<span>썰 백업</span></a>
-        <span class="type-tag">${icon('layout-template', 14)} 썰 아카이브 꾸미기${src.name ? ` · ${esc(src.name)}` : ''}</span>
+        <span class="type-tag">${icon('layout-template', 14)} 썰 아카이브 편집${src.name ? ` · ${esc(src.name)}` : ''}</span>
         <span class="grow"></span>
         <span class="muted small" id="sa-state">자동 저장</span>
-        <button type="button" class="btn primary sm" data-tab="export">${icon('share', 15)}<span>내보내기</span></button>
+        <button type="button" class="btn primary sm" data-act="export">${icon('file-code', 15)}<span>HTML 코드 내보내기</span></button>
       </div>
       <div class="sa-wrap">
         <aside class="sa-ed card">
@@ -682,13 +683,9 @@ export function renderArchiveEditor(view, src) {
     if (act === 'back') { await flushPost(); st.postId = null; st.bulk = false; st.preview = 'list'; st.keep = false; renderPanel(); renderPreview(); return; }
     if (act === 'bulk') { st.bulk = true; renderPanel(); return; }
     if (act === 'part-add' && p) { const nt = { id: tid(), title: '', html: '' }; p.parts.push(nt); postChanged(p); renderPanel(); root.querySelector(`[data-part="${nt.id}"] .sa-part-t`)?.focus(); return; }
-    if (act === 'add') {
-      const np = { title: '', date: today(), tags: [], category: st.cat !== '*' ? st.cat : (st.cfg.categories[0]?.id || ''), pinned: false, summary: '', parts: [{ id: src.toggles ? tid() : 'body', title: '', html: '' }] };
-      try { setState('만드는 중…'); np.id = await src.createPost(np); } catch (err) { toast(src.room ? roomErr(err) : '만들지 못했어요', 'error'); setState(''); return; }
-      np.canEdit = true; st.posts.unshift(np); st.postId = np.id; st.preview = `post:${np.id}`; st.keep = false; setState('자동 저장됨');
-      renderPanel(); renderPreview(); root.querySelector('[data-pf="title"]')?.focus(); return;
-    }
+    if (act === 'add') return addPost();
     if (act === 'bulk-add') return bulkAdd();
+    if (act === 'export') { await flushPost(); return exportDialog(src); }
     if (act === 'cat-add') {
       const inp = root.querySelector('#sa-newcat'); const name = inp.value.trim(); if (!name) { inp.focus(); return; }
       st.cfg.categories.push({ id: `c${sid()}`, name }); cfgChanged(); renderPanel(); root.querySelector('#sa-newcat')?.focus(); return;
@@ -713,6 +710,14 @@ export function renderArchiveEditor(view, src) {
     if (act === 'dl-json') { download(`${name}-backup-${today()}.json`, JSON.stringify(await exportData(), null, 2), 'application/json'); return; }
     if (act === 'import') importFile();
   });
+
+  // 새 썰: 아카이브 편집기 안에서 바로 씀
+  async function addPost() {
+    const np = { title: '', date: today(), tags: [], category: st.cat !== '*' ? st.cat : (st.cfg.categories[0]?.id || ''), pinned: false, summary: '', parts: [{ id: src.toggles ? tid() : 'body', title: '', html: '' }] };
+    try { setState('만드는 중…'); np.id = await src.createPost(np); } catch (err) { toast(src.room ? roomErr(err) : '만들지 못했어요', 'error'); setState(''); return; }
+    np.canEdit = true; st.posts.unshift(np); st.tab = 'posts'; st.bulk = false; st.postId = np.id; st.preview = `post:${np.id}`; st.keep = false; setState('자동 저장됨');
+    renderPanel(); renderPreview(); root.querySelector('[data-pf="title"]')?.focus();
+  }
 
   // 여러 개 한번에 추가 (원래 아카이브와 같은 형식)
   const bulkAdd = async () => {
@@ -782,8 +787,53 @@ export function renderArchiveEditor(view, src) {
     const raw = src.getConfig();
     st.cfg = normConfig(raw, src.name);
     if (!raw) src.saveConfig(clone(st.cfg)); // 처음 열면 기본 설정을 저장 (미리보기 주소 rid 고정)
+    // 아카이브 보기에서 '새 썰' / 썰 '편집'으로 들어온 경우: 썰 탭의 그 썰을 바로 엶
+    if (opts.post && opts.post !== 'new' && st.posts.some((p) => p.id === opts.post)) { st.tab = 'posts'; st.postId = opts.post; st.preview = `post:${opts.post}`; }
     draw();
+    if (opts.post === 'new') {
+      history.replaceState(null, '', location.href.replace(/([?&])post=new&?/, '$1').replace(/[?&]$/, ''));
+      addPost();
+    }
   })();
 
   return { cleanup: () => { st.alive = false; flushPost(); } };
+}
+
+// ---------------- HTML 코드로 내보내기 (아카이브 보기·편집 화면 공용) ----------------
+export async function exportDialog(src) {
+  let R; let posts;
+  try { R = await loadRenderer(); posts = await src.listPosts(); } catch (e) { toast(src.room ? roomErr(e) : '불러오지 못했어요', 'error'); return; }
+  const cfg = normConfig(src.getConfig(), src.name);
+  const data = await buildData(cfg, posts);
+  const name = fileBase(cfg.site.title);
+  const code = (kind, embed) => (kind === 'full' ? R.renderSite(data, { mode: 'full', rid: cfg.site.rid }) : R.renderSite(data, { mode: 'snippet', rid: cfg.site.rid, embedData: embed }));
+  await modal({
+    title: '아카이브 HTML 코드 내보내기',
+    wide: true,
+    body: `<div class="form">
+      <div class="seg full" role="group" aria-label="코드 종류"><button type="button" class="on" data-kind="full">${icon('file-code', 15)} HTML 파일 전체</button><button type="button" data-kind="snippet">${icon('code-xml', 15)} 티스토리·블로그 본문용</button></div>
+      <p class="sa-hint" id="ex-hint"></p>
+      <label class="check" id="ex-embed-row" hidden><input type="checkbox" id="ex-embed" checked><span>백업 데이터도 함께 넣기 <span class="muted small">(나중에 이 코드로 다시 불러올 수 있어요)</span></span></label>
+      <textarea class="input code" id="ex-code" rows="10" readonly spellcheck="false"></textarea>
+      <p class="sa-hint">썰 ${posts.length}편 · 표지·디자인·카테고리가 모두 이 코드 하나에 들어 있어요.${posts.hidden ? ` 비밀번호 글 등 볼 수 없는 썰 ${posts.hidden}편은 빠져요.` : ''}</p>
+    </div>`,
+    actions: [
+      { label: '새 탭에서 보기', cls: 'ghost', icon: 'eye', value: () => { const url = URL.createObjectURL(new Blob([code('full')], { type: 'text/html;charset=utf-8' })); window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000); return false; } },
+      { label: '파일로 저장', cls: 'ghost', icon: 'download', value: (w) => { const k = w.querySelector('[data-kind].on').dataset.kind; if (k === 'full') download(`${name}.html`, code('full'), 'text/html'); else download(`${name}-tistory.txt`, code('snippet', w.querySelector('#ex-embed').checked)); return false; } },
+      { label: '코드 복사', cls: 'primary', icon: 'copy', value: async (w) => { const ta = w.querySelector('#ex-code'); try { await navigator.clipboard.writeText(ta.value); } catch { ta.select(); document.execCommand('copy'); } toast('코드를 복사했어요', 'ok'); return false; } },
+    ],
+    onOpen: (w) => {
+      const fill = () => {
+        const k = w.querySelector('[data-kind].on').dataset.kind;
+        w.querySelector('#ex-embed-row').hidden = k !== 'snippet';
+        w.querySelector('#ex-hint').innerHTML = k === 'full'
+          ? '파일 하나로 된 완성 페이지예요. 복사해서 .html 파일로 저장하거나 GitHub Pages·Neocities 등에 올리면 그대로 열려요. 주소 뒤에 <code>#list</code>, <code>#post-…</code>로 바로 이동할 수 있어요.'
+          : '티스토리 글쓰기 → 오른쪽 위 <b>기본모드</b> → <b>HTML</b>로 바꾼 뒤 그대로 붙여넣고 발행하세요. 썰을 고친 뒤엔 코드를 다시 복사해서 통째로 바꿔 주세요.';
+        w.querySelector('#ex-code').value = code(k, w.querySelector('#ex-embed').checked);
+      };
+      w.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { w.querySelectorAll('[data-kind]').forEach((x) => x.classList.toggle('on', x === b)); fill(); }));
+      w.querySelector('#ex-embed').addEventListener('change', fill);
+      fill();
+    },
+  });
 }

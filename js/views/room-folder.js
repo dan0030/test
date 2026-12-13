@@ -13,7 +13,7 @@ import { renderPhotos } from './folder-extras.js';
 import { EDITOR_KINDS, cleanDocData } from './room-docs.js';
 import { linkImported } from './room-link.js';
 import { rpc } from './room-rpc.js';
-import { getViewMode, viewSwitch, bindViewSwitch, mountArchive, roomSource, renderArchiveEditor } from './ssul-archive.js';
+import { getViewMode, viewSwitch, bindViewSwitch, mountArchive, roomSource, renderArchiveEditor, exportDialog } from './ssul-archive.js';
 
 const sb = () => store.sb;
 const FOLDER_KEYS = ['title', 'desc', 'color', 'emoji', 'iconImg', 'members', 'locked', 'ssulArchive']; // ssulArchive: 썰 아카이브 꾸미기
@@ -196,7 +196,7 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
 }
 
 // ---------------- 썰 아카이브 꾸미기 (폴더 안 썰) ----------------
-export function renderRoomSsulArchive(root, roomId, fid) {
+export function renderRoomSsulArchive(root, roomId, fid, q) {
   const ctx = { alive: true, f: null, ed: null };
   root.innerHTML = '<p class="muted">불러오는 중…</p>';
   (async () => {
@@ -206,7 +206,7 @@ export function renderRoomSsulArchive(root, roomId, fid) {
     const f = folderObj(roomId, r);
     ctx.f = f;
     const canEdit = !f.data.locked || r.mine || r.admin;
-    ctx.ed = renderArchiveEditor(root, roomSource(roomId, f, canEdit));
+    ctx.ed = renderArchiveEditor(root, roomSource(roomId, f, canEdit), { post: q?.get('post') || '' });
   })();
   return { cleanup: () => { ctx.alive = false; ctx.ed?.cleanup(); ctx.f?.room.flush(); } };
 }
@@ -265,13 +265,14 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
   if (mode === 'archive') {
     const src = roomSource(roomId, f, canEdit);
     body.innerHTML = `${viewSwitch('archive')}
-      <div class="toolbar-row" style="margin-top:4px">${btns}${canEdit ? `<a class="btn ghost" href="${src.editorHref}">${icon('palette', 18)} 아카이브 꾸미기</a>` : ''}</div>
+      <div class="toolbar-row" style="margin-top:4px">${canEdit ? `<a class="btn primary" href="${src.editorLink('new')}">${icon('plus', 18)} 이 폴더에 썰 추가</a>
+        <button type="button" class="btn ghost" data-imp>${icon('download', 18)} 내 글 불러오기</button>
+        <a class="btn ghost" href="${src.editorHref}">${icon('palette', 18)} 아카이브 꾸미기</a>` : ''}
+        <button type="button" class="btn ghost" data-export>${icon('file-code', 18)} HTML 코드 내보내기</button></div>
       <div id="rf-archive"></div>`;
     bindViewSwitch(body, () => docTab(body, roomId, f, kind, posts, canEdit, reload));
     mountArchive(body.querySelector('#rf-archive'), src);
-    body.querySelector('[data-add]')?.addEventListener('click', async () => {
-      try { const id = await rpc('room_post_new', { p_folder: f.id, p_kind: kind }); location.hash = `#/room/${roomId}/p/${id}/edit`; } catch (e) { toast(errMsg(e), 'error'); }
-    });
+    body.querySelector('[data-export]').addEventListener('click', () => exportDialog(src));
     body.querySelector('[data-imp]')?.addEventListener('click', async () => { if (await importDialog(roomId, f, kind)) reload(); });
     return;
   }

@@ -705,7 +705,7 @@ function route() {
       case 'read': r = Story.renderReader(view, parts[1], q); break;
       case 'p': r = Plot.renderView(view, parts[1], q); break;
       case 'memo': r = Memo.renderMemos(view, q); break;
-      case 'ssul': r = !parts[1] ? Ssul.renderList(view, q) : parts[1] === 'archive' ? SsulArchive.renderArchiveEditor(view, SsulArchive.personalSource(q.get('f') || '')) : parts[2] === 'edit' ? Ssul.renderEdit(view, parts[1]) : Ssul.renderView(view, parts[1]); break;
+      case 'ssul': r = !parts[1] ? Ssul.renderList(view, q) : parts[1] === 'archive' ? SsulArchive.renderArchiveEditor(view, SsulArchive.personalSource(q.get('f') || ''), { post: q.get('post') || '' }) : parts[2] === 'edit' ? Ssul.renderEdit(view, parts[1]) : Ssul.renderView(view, parts[1]); break;
       case 'tools': r = Tools.renderTools(view, q); break;
       case 'trpg': r = Trpg.renderTrpg(view, parts, q); break;
       case 'bookmarks': r = Home.renderBookmarks(view); break;
