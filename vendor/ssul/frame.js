@@ -25,7 +25,7 @@
     key = String(m.key || '');
     var o = m.opts || {};
     var y = o.keepScroll ? window.scrollY : (+o.scroll || 0);
-    root = R.mount(host, m.data, { rid: o.rid, start: o.start || '', pad: o.pad || '', edit: o.edit || '', fit: !!o.fit });
+    root = R.mount(host, m.data, { rid: o.rid, start: o.start || '', pad: o.pad || '', edit: o.edit || '', fit: !!o.fit, owned: true });
     window.scrollTo(0, y);
     lastH = 0; height();
   });
