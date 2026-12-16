@@ -9,7 +9,9 @@ const TAGS = ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'ins', 'sub',
   'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup', 'col', 'details', 'summary', 'figure', 'figcaption', 'abbr', 'q', 'cite', 'kbd', 'wbr', 'section', 'article', 'header', 'footer', 'aside', 'nav'];
 const ATTR = ['style', 'class', 'id', 'href', 'src', 'alt', 'title', 'width', 'height', 'color', 'size', 'face', 'align', 'valign', 'colspan', 'rowspan', 'open', 'start', 'type', 'bgcolor', 'border', 'cellpadding', 'cellspacing'];
 const URI_OK = /^(?:https?:|data:image\/(?:png|jpe?g|gif|webp|avif);base64,|#)/i;
-const CFG = { ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ATTR, ALLOWED_URI_REGEXP: URI_OK, ALLOW_DATA_ATTR: false };
+const CFG = { ALLOWED_TAGS: TAGS, ALLOWED_ATTR: ATTR, ALLOWED_URI_REGEXP: URI_OK, ALLOW_DATA_ATTR: false,
+  // 주소가 아닌 속성(size·face·width·align…)은 주소 검사에서 빼야 값이 지워지지 않음
+  ADD_URI_SAFE_ATTR: ATTR.filter((a) => a !== 'href' && a !== 'src') };
 const CSS_MAX = 120 * 1024;
 
 const purify = () => window.DOMPurify;

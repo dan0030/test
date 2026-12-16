@@ -16,6 +16,7 @@ import { dropPostLinks, dropRoomLinks, dropMissingRooms } from './room-link.js';
 import { mountRoomComments } from './room-comments.js';
 import { rpc, prefetchRoom, rememberRoom, recalledRoom, forgetRoom } from './room-rpc.js';
 import { attachListDrag, dragHandle } from '../listdrag.js';
+import { colorPick, bindColorPick, pickedColor, normHex } from '../colors.js';
 
 const sb = () => store.sb;
 const cloud = () => store.mode === 'cloud' && !!sb();
@@ -186,7 +187,7 @@ function roomDialog(r = null) {
     body: `<div class="form">
       <label class="lbl" for="rd-name">작업실 이름</label><input class="input" id="rd-name" maxlength="40" value="${esc(r?.name || '')}" placeholder="예: 겨울 합작 작업실">
       <label class="lbl" for="rd-desc">소개 (선택)</label><textarea class="input" id="rd-desc" maxlength="300" rows="2">${esc(r?.descr || '')}</textarea>
-      <span class="lbl">색</span><div class="rd-colors">${COLORS.map((c, i) => `<label class="rd-c" style="--rc:${c}"><input type="radio" name="rd-color" value="${c}" ${(r?.color || COLORS[0]) === c || (!r && i === 0) ? 'checked' : ''}><span></span></label>`).join('')}</div>
+      <span class="lbl">색</span>${colorPick('rd-color', r?.color || COLORS[0], COLORS)}
       ${r ? `<label class="check"><input type="checkbox" id="rd-open" ${r.join_open ? 'checked' : ''}><span>참여 코드로 새 참여자 받기</span></label>`
     : `<label class="lbl" for="rd-nick">이 작업실에서 쓸 내 닉네임</label><input class="input" id="rd-nick" maxlength="20" value="${esc(store.profile?.display_name || '')}">
          <p class="muted small">참여자에게는 닉네임만 보이고, 로그인 아이디·이메일은 보이지 않아요.</p>`}
@@ -195,9 +196,10 @@ function roomDialog(r = null) {
       label: r ? '저장' : '만들기', cls: 'primary', icon: 'check', value: (w) => {
         const name = w.querySelector('#rd-name').value.trim();
         if (!name) { toast('작업실 이름을 적어 주세요', 'error'); return false; }
-        return { name, descr: w.querySelector('#rd-desc').value.trim(), color: w.querySelector('[name="rd-color"]:checked')?.value || '', nick: w.querySelector('#rd-nick')?.value.trim(), open: w.querySelector('#rd-open')?.checked };
+        return { name, descr: w.querySelector('#rd-desc').value.trim(), color: normHex(pickedColor(w, 'rd-color')) || '', nick: w.querySelector('#rd-nick')?.value.trim(), open: w.querySelector('#rd-open')?.checked };
       },
     }],
+    onOpen: (w) => bindColorPick(w, 'rd-color'),
   });
 }
 

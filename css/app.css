@@ -1437,11 +1437,6 @@ button.seg-a { border: 0; background: none; cursor: pointer; font: inherit; }
 .rc-name { font-weight: 800; font-size: 16px; overflow-wrap: anywhere; }
 .rc-desc { color: var(--sub); font-size: 13.5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rc-meta { display: flex; align-items: center; gap: 4px; color: var(--sub); font-size: 12.5px; flex-wrap: wrap; }
-.rd-colors { display: flex; gap: 8px; flex-wrap: wrap; }
-.rd-c input { position: absolute; opacity: 0; pointer-events: none; }
-.rd-c span { display: block; width: 30px; height: 30px; border-radius: 50%; background: var(--rc); cursor: pointer; border: 3px solid transparent; box-shadow: 0 0 0 1px var(--line); }
-.rd-c input:checked + span { border-color: var(--surface); box-shadow: 0 0 0 2px var(--rc); }
-.rd-c input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .room-hero { padding: 16px 18px; border-top: 5px solid var(--rc, var(--accent)); display: grid; gap: 6px; justify-items: start; }
 .room-hero h1 { margin: 4px 0 0; font-size: 22px; overflow-wrap: anywhere; }
 .room-hero p { margin: 0; }
