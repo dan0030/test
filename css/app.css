@@ -1662,8 +1662,11 @@ body.ld-drag-on, body.ld-drag-on * { cursor: grabbing !important; user-select: n
 
 /* ---------- 썰 백업 아카이브 ---------- */
 .sa-switch { margin: 4px 0 8px; }
-.sa-view { margin-top: 8px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface-2); }
+.sa-view { position: relative; margin-top: 8px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface-2); }
 .sa-view-frame { display: block; width: 100%; height: 560px; border: 0; }
+.sa-view.is-loading .sa-view-frame { height: 240px; visibility: hidden; }
+.sa-view-wait { display: none; position: absolute; inset: 0; margin: 0; align-items: center; justify-content: center; gap: 6px; }
+.sa-view.is-loading .sa-view-wait { display: flex; }
 .sa-note { margin: 8px 2px 0; }
 .sa-wrap { display: grid; grid-template-columns: minmax(320px, 430px) minmax(0, 1fr); gap: 14px; align-items: start; }
 .sa-ed { padding: 0 14px 14px; min-width: 0; }

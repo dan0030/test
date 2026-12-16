@@ -326,7 +326,7 @@
     return c ? c.name : '미분류';
   }
 
-  function postHTML(data, p) {
+  function postHTML(data, p, noBody) {
     var tags = (p.tags || []).filter(Boolean);
     var cat = (data.categories || []).some(function (c) { return c.id === p.category; }) ? p.category : '';
     var excerpt = p.summary ? p.summary : (p.text != null ? String(p.text).replace(/\s+/g, ' ').trim() : plain(p.content)).slice(0, 120);
@@ -338,7 +338,7 @@
       '<h3 class="ss-post-title">' + esc(p.title || '(제목 없음)') + '</h3>' +
       (excerpt ? '<p class="ss-excerpt">' + esc(excerpt) + '</p>' : '') +
       (tags.length ? '<div class="ss-tags">' + tags.map(function (t) { return '<span class="ss-tag" data-tag="' + esc(t) + '">#' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
-      '</summary><div class="ss-post-body ss-rich">' + (p.html != null ? String(p.html) : rich(p.content)) + '</div></details>';
+      '</summary><div class="ss-post-body ss-rich">' + (noBody ? '' : p.html != null ? String(p.html) : rich(p.content)) + '</div></details>';
   }
 
   function sortedPosts(data) {
@@ -352,7 +352,7 @@
     }).map(function (x) { return x.p; });
   }
 
-  function listSection(data, rid) {
+  function listSection(data, rid, noBody) {
     var site = data.site, L = site.list || {}, posts = data.posts || [];
     var counts = {}, hasUncat = false;
     posts.forEach(function (p) {
@@ -373,7 +373,7 @@
     return '<section class="ss-section" id="' + rid + '-list" data-section="list">' +
       (L.title ? '<h2 class="ss-h">' + esc(L.title) + '</h2>' : '') +
       (L.html ? '<div class="ss-rich">' + L.html + '</div>' : L.content ? '<div class="ss-rich">' + rich(L.content) + '</div>' : '') + chips + toolbar +
-      '<div class="ss-posts is-' + view + '">' + sortedPosts(data).map(function (p) { return postHTML(data, p); }).join('') + '</div>' +
+      '<div class="ss-posts is-' + view + '">' + sortedPosts(data).map(function (p) { return postHTML(data, p, noBody); }).join('') + '</div>' +
       '<p class="ss-empty"' + (posts.length ? ' hidden' : '') + '>아직 백업된 썰이 없어요.</p>' +
       '<nav class="ss-pager ss-js-only" aria-label="페이지"></nav></section>';
   }
@@ -412,7 +412,7 @@
       '<div class="ss-d-content ss-rich"></div><div class="ss-d-nav"><button type="button" data-nav="prev"></button><button type="button" data-nav="next"></button></div>' +
       '<div class="ss-back-row">' + (bridge && bridge.edit ? '<button type="button" class="ss-oedit" data-oedit>' + esc(bridge.edit) + '</button>' : '') +
       '<button type="button" class="ss-back" data-go="__back" aria-label="목록으로" title="목록으로">' + ICON_BACK + '</button></div></section>';
-    return '<div class="ss-card">' + icons + intro + listSection(data, rid) + searchSection(data, rid) + detail + '</div>';
+    return '<div class="ss-card">' + icons + intro + listSection(data, rid, bridge && bridge.noBody) + searchSection(data, rid) + detail + '</div>';
   }
 
   /* ---------- 실행 스크립트 (내보낸 페이지 안에서 동작) ---------- */
@@ -434,15 +434,25 @@
     var listSec = $('[data-section="list"]'), searchSec = $('[data-section="search"]'), det = $('.ss-detail');
     var postsBox = $('.ss-posts');
     var iconSearch = $('.ss-icon-search'), iconHome = $('.ss-icon-home');
+    // 검색용 본문 글자는 처음 검색할 때 만듦 (썰이 많을 때 처음 열리는 속도를 늦추지 않도록). O-note 화면에서는 미리 받은 글자를 씀
+    var texts = opts.texts || null;
     var items = $$('.ss-post').map(function (el, i) {
-      var body = $('.ss-post-body', el);
-      return {
-        el: el, i: i, id: el.getAttribute('data-id'),
+      var id = el.getAttribute('data-id');
+      var it = {
+        el: el, i: i, id: id,
         title: el.getAttribute('data-title') || '', cat: el.getAttribute('data-cat') || '',
         date: el.getAttribute('data-date') || '', pinned: el.hasAttribute('data-pinned'),
-        tags: (el.getAttribute('data-tags') || '').split('|').filter(Boolean),
-        text: body ? flat(body.innerHTML) : ''
+        tags: (el.getAttribute('data-tags') || '').split('|').filter(Boolean)
       };
+      var txt = null;
+      Object.defineProperty(it, 'text', { get: function () {
+        if (txt == null) {
+          if (texts && texts[id] != null) txt = String(texts[id]);
+          else { var body = $('.ss-post-body', el); txt = body ? flat(body.innerHTML) : ''; }
+        }
+        return txt;
+      } });
+      return it;
     });
     var st = { cat: '*', tag: '', sort: root.getAttribute('data-sort') || 'new', section: '', from: 'list', prev: '', page: 1, spage: 1, visible: items.slice() };
     var lastResults = [];
@@ -577,7 +587,7 @@
       $('.ss-d-meta', det).innerHTML = meta ? meta.innerHTML : '';
       $('.ss-d-title', det).textContent = it.title;
       $('.ss-d-tags', det).innerHTML = tags ? tags.innerHTML : '';
-      $('.ss-d-content', det).innerHTML = body ? body.innerHTML : '';
+      $('.ss-d-content', det).innerHTML = opts.bodies && opts.bodies[id] != null ? opts.bodies[id] : body ? body.innerHTML : '';
       var idx = curList.indexOf(it), prev = curList[idx - 1], next = curList[idx + 1];
       var pb = $('[data-nav="prev"]', det), nb = $('[data-nav="next"]', det);
       pb.hidden = !prev; nb.hidden = !next;
@@ -706,16 +716,23 @@
    */
   function mount(host, input, options) {
     options = options || {};
-    var data = normalize(JSON.parse(JSON.stringify(input || {})));
+    // 틀(frame.js)은 postMessage로 받은 사본을 넘기므로 다시 복사하지 않음
+    var data = normalize(options.owned ? (input || {}) : JSON.parse(JSON.stringify(input || {})));
     var rid = 'ssul-' + (options.rid || data.site.rid || uid());
     var S = '#' + rid;
     var css = buildCSS(data.theme, S, 'full', options.pad);
     if (options.fit) css += '\n' + S + '{min-height:0!important}';
     css += '\nhtml,body{margin:0;padding:0;background:' + color(data.theme.bg, '#ececec') + '}';
     host.innerHTML = '<style>\n' + css + '\n</style><div id="' + rid + '" class="ss-root" data-sort="' + esc(data.site.defaultSort || 'new') + '" data-per="' + Math.max(0, parseInt(data.site.perPage, 10) || 0) + '">' +
-      bodyHTML(data, rid, options.edit ? { edit: options.edit } : null) + '</div>';
+      bodyHTML(data, rid, { edit: options.edit || '', noBody: true }) + '</div>';
     var root = host.querySelector('.ss-root');
-    ssulRuntime(root, { start: options.start || '' });
+    // 본문은 화면에 숨겨진 채 전부 깔지 않고, 썰을 열 때 넣음 (썰이 많을 때 처음 그리는 시간을 줄임)
+    var texts = {}, bodies = {};
+    data.posts.forEach(function (p) {
+      bodies[p.id] = p.html != null ? String(p.html) : rich(p.content);
+      texts[p.id] = p.text != null ? p.text : plain(p.content);
+    });
+    ssulRuntime(root, { start: options.start || '', texts: texts, bodies: bodies });
     return root;
   }
 

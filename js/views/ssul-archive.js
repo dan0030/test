@@ -35,6 +35,25 @@ const sid = () => Math.random().toString(36).slice(2, 9);
 const tid = () => crypto.randomUUID().slice(0, 8);
 const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
 const textLen = (html) => htmlToText(html || '').replace(/\s/g, '').length;
+// 같은 글을 여러 번 정리하지 않도록 결과를 기억해 둠 (썰이 많으면 이 정리 작업이 화면을 오래 멈추게 했음)
+const MEMO_MAX = 3000;
+function memo(fn) {
+  const m = new Map();
+  return (v) => {
+    const k = String(v ?? '');
+    let r = m.get(k);
+    if (r === undefined) {
+      r = fn(k);
+      if (m.size >= MEMO_MAX) m.delete(m.keys().next().value);
+      m.set(k, r);
+    }
+    return r;
+  };
+}
+const clean = memo(cleanInlineHtml);
+// 정리된 꾸민 글(cleanInlineHtml 결과: 글자 꾸밈 태그와 <br>만 있음) → 글자만. DOMPurify를 다시 돌리지 않아 빠름
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
+const cleanText = memo((h) => h.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m, k) => ENT[k]));
 const fileBase = (s) => (s || 'ssul-archive').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'ssul-archive';
 
 // O-note 꾸민 글(줄바꿈 = <br>) → 아카이브 문단 (빈 줄 = 문단 나눔)
@@ -54,8 +73,9 @@ export function markupToHtml(text) {
 }
 
 // 썰(부분 = 토글) → 아카이브 본문
-const partsHtml = (parts) => (parts || []).map((t) => `${t.title ? `<h4 class="ss-sub">${esc(t.title)}</h4>` : ''}${paras(cleanInlineHtml(t.html || ''))}`).join('');
-const partsText = (parts) => (parts || []).map((t) => `${t.title || ''} ${htmlToText(t.html || '')}`).join(' ').replace(/\s+/g, ' ').trim();
+const parasOf = memo((h) => paras(clean(h)));
+const partsHtml = (parts) => (parts || []).map((t) => `${t.title ? `<h4 class="ss-sub">${esc(t.title)}</h4>` : ''}${parasOf(t.html || '')}`).join('');
+const partsText = (parts) => (parts || []).map((t) => `${t.title || ''} ${cleanText(clean(t.html || ''))}`).join(' ').replace(/\s+/g, ' ').trim();
 
 // ---------------- 꾸미기 설정 ----------------
 function defaultConfig(title) {
@@ -101,11 +121,12 @@ const resolveImg = (v) => {
 // 렌더러에 넘길 데이터 (모든 HTML은 여기서 O-note 규칙으로 다시 정리)
 async function buildData(cfg, posts) {
   const site = { ...cfg.site };
-  site.image = await resolveImg(cfg.site.image);
-  site.introHtml = paras(cleanInlineHtml(cfg.site.introHtml || ''));
-  site.list = { title: cfg.site.list?.title || '', html: paras(cleanInlineHtml(cfg.site.list?.html || '')) };
-  site.search = { title: cfg.site.search?.title || '', html: paras(cleanInlineHtml(cfg.site.search?.html || '')) };
-  const theme = { ...cfg.theme, bgImage: await resolveImg(cfg.theme.bgImage), customFontCss: String(cfg.theme.customFontCss || '').replace(/</g, '') };
+  const [image, bgImage] = await Promise.all([resolveImg(cfg.site.image), resolveImg(cfg.theme.bgImage)]);
+  site.image = image;
+  site.introHtml = parasOf(cfg.site.introHtml || '');
+  site.list = { title: cfg.site.list?.title || '', html: parasOf(cfg.site.list?.html || '') };
+  site.search = { title: cfg.site.search?.title || '', html: parasOf(cfg.site.search?.html || '') };
+  const theme = { ...cfg.theme, bgImage, customFontCss: String(cfg.theme.customFontCss || '').replace(/</g, '') };
   return {
     site, theme, categories: cfg.categories,
     posts: posts.map((p) => ({ id: p.id, title: p.title || '', date: p.date || '', tags: p.tags || [], category: p.category || '', pinned: !!p.pinned, summary: p.summary || '', html: partsHtml(p.parts), text: partsText(p.parts) })),
@@ -118,7 +139,7 @@ const itemToPost = (it) => {
   const d = it.data;
   return {
     id: it.id, title: d.title || '', date: dateOf(it), tags: d.tags || [], category: d.category || '', pinned: !!d.pinned, summary: d.summary || '',
-    parts: (d.toggles || []).map((t) => ({ id: t.id || tid(), title: t.title || '', html: t.html != null ? cleanInlineHtml(t.html) : esc(t.body || '').replace(/\r?\n/g, '<br>') })),
+    parts: (d.toggles || []).map((t) => ({ id: t.id || tid(), title: t.title || '', html: t.html != null ? clean(t.html) : esc(t.body || '').replace(/\r?\n/g, '<br>') })),
     canEdit: true,
   };
 };
@@ -170,7 +191,7 @@ const roomToPost = (g) => {
   return {
     id: g.id, title: g.title || '', date: d.date || (g.created_at || '').slice(0, 10), tags: Array.isArray(d.tags) ? d.tags : [],
     category: d.category || '', pinned: !!d.pinned, summary: d.summary || '',
-    parts: [{ id: 'body', title: '', html: cleanInlineHtml(g.html || '') }],
+    parts: [{ id: 'body', title: '', html: clean(g.html || '') }],
     canEdit: !!g.can_edit, version: g.version, data: d,
   };
 };
@@ -184,9 +205,11 @@ export function roomSource(roomId, folder, canEdit) {
   const base = `#/room/${roomId}/f/${folder.id}`;
   const known = new Map(); // id → 마지막으로 받은 글 (버전 확인용)
   const fetchAll = async () => {
+    // 목록과 썰 본문을 동시에 받음 (예전엔 하나 끝나고 다음 하나를 받아서 두 배로 기다렸음)
+    const bodies = rpc('room_ssul_posts', { p_folder: folder.id }).then((v) => ({ v }), (e) => ({ e }));
     const list = (await rpc('room_posts', { p_room: roomId, p_folder: folder.id })).filter((p) => p.kind === 'ssul');
     let got;
-    try { got = await rpc('room_ssul_posts', { p_folder: folder.id }); } catch (e) {
+    try { const r = await bodies; if (r.e) throw r.e; got = r.v; } catch (e) {
       // 서버 설정(SQL) 전: 글을 하나씩 받음
       if (!/room_ssul_posts|PGRST202|function/i.test(`${e?.message} ${e?.code}`)) throw e;
       got = [];
@@ -260,7 +283,7 @@ function listen() {
       h.seen = true;
       if (f.contentWindow !== e.source) continue;
       if (m.ssulArchive === 'ready') { h.ready = true; if (h.payload) f.contentWindow.postMessage(h.payload, '*'); }
-      if (m.ssulArchive === 'h' && h.auto) f.style.height = `${Math.max(240, Math.min(+m.h || 0, 30000))}px`;
+      if (m.ssulArchive === 'h') { if (h.auto) f.style.height = `${Math.max(240, Math.min(+m.h || 0, 30000))}px`; if (h.onHeight) h.onHeight(); }
       if (m.ssulArchive === 'edit' && m.id && h.onEdit) h.onEdit(String(m.id));
       if (m.ssulArchive === 's' && h.onScroll) h.onScroll(+m.y || 0);
     }
@@ -282,11 +305,25 @@ function frameRender(f, key, data, opts) {
   if (h.ready) f.contentWindow.postMessage(h.payload, '*');
 }
 
-/** 썰 목록 화면 안에 아카이브를 그림 */
+/** 썰 목록 화면 안에 아카이브를 그림
+ * 빠르게 보이도록: 미리보기 틀(iframe)은 바로 만들어 읽기 시작하고, 그동안 렌더러·썰을 동시에 불러옴.
+ * 틀이 다 그릴 때까지는 '그리는 중' 표시를 덮어 두어 빈 화면이나 높이가 튀는 모습이 보이지 않게 함 */
 export async function mountArchive(box, src) {
-  box.innerHTML = `<p class="muted">${icon('loader', 16, 'spin')} 아카이브를 그리는 중…</p>`;
-  let posts;
-  try { await loadRenderer(); posts = await src.listPosts(); } catch (e) {
+  box.innerHTML = '';
+  let posts = [];
+  const wrap = document.createElement('div');
+  wrap.className = 'sa-view is-loading';
+  const f = makeFrame({
+    auto: true,
+    onHeight: () => wrap.classList.remove('is-loading'),
+    onEdit: (id) => { const p = posts.find((x) => x.id === id); location.hash = p && p.canEdit === false ? src.viewHref(id) : src.editorLink(id); },
+  });
+  f.className = 'sa-view-frame';
+  wrap.appendChild(f);
+  wrap.insertAdjacentHTML('beforeend', `<p class="muted sa-view-wait">${icon('loader', 16, 'spin')} 아카이브를 그리는 중…</p>`);
+  box.appendChild(wrap);
+  try { [, posts] = await Promise.all([loadRenderer(), src.listPosts()]); } catch (e) {
+    frames.delete(f);
     if (box.isConnected) box.innerHTML = emptyState('cloud-off', '아카이브를 불러오지 못했어요', src.room ? roomErr(e) : '잠시 후 다시 시도해 주세요.');
     return;
   }
@@ -294,14 +331,7 @@ export async function mountArchive(box, src) {
   const cfg = normConfig(src.getConfig(), src.name);
   const data = await buildData(cfg, posts);
   if (!box.isConnected) return;
-  const f = makeFrame({ auto: true, onEdit: (id) => { const p = posts.find((x) => x.id === id); location.hash = p && p.canEdit === false ? src.viewHref(id) : src.editorLink(id); } });
-  f.className = 'sa-view-frame';
   frameRender(f, src.key, data, { rid: cfg.site.rid, start: '', pad: '36px 12px 44px', edit: '✎ 편집', fit: true });
-  box.innerHTML = '';
-  const wrap = document.createElement('div');
-  wrap.className = 'sa-view';
-  wrap.appendChild(f);
-  box.appendChild(wrap);
   if (posts.hidden) box.insertAdjacentHTML('beforeend', `<p class="muted small sa-note">${icon('lock', 13)} 비밀번호 글이나 볼 수 없는 썰 ${posts.hidden}편은 아카이브에 나오지 않아요.</p>`);
 }
 
