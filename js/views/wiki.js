@@ -633,6 +633,27 @@ async function openWikiExport(it, m) {
 }
 
 // ---------------- 편집 (위키 문서 공방 방식) ----------------
+// ----- 문서 에디터 밝게/어둡게 -----
+// 기본은 화면 테마를 따라가고(CSS), 사용자가 에디터만 따로 바꾸면 이 기기에 기억해 둠.
+const ED_THEME_KEY = 'onote-nwed-theme';
+const siteDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const edPref = () => { try { const v = localStorage.getItem(ED_THEME_KEY); return v === 'dark' || v === 'light' ? v : ''; } catch { return ''; } };
+const edDark = () => { const p = edPref(); return p ? p === 'dark' : siteDark(); };
+function applyEdTheme(paper, btn) {
+  const p = edPref();
+  paper.classList.toggle('nw-dark', p === 'dark'); paper.classList.toggle('nw-light', p === 'light');
+  if (btn) {
+    const d = edDark(); const label = d ? '에디터 밝게 보기' : '에디터 어둡게 보기';
+    btn.innerHTML = `${icon(d ? 'sun' : 'moon', 16)}<span>${d ? '밝게' : '어둡게'}</span>`;
+    btn.title = label; btn.setAttribute('aria-label', label);
+  }
+}
+function toggleEdTheme() {
+  const next = edDark() ? 'light' : 'dark';
+  // 화면 테마와 같아지면 따로 기억하지 않고 다시 화면 테마를 따라가게 함
+  try { if ((next === 'dark') === siteDark()) localStorage.removeItem(ED_THEME_KEY); else localStorage.setItem(ED_THEME_KEY, next); } catch { /* noop */ }
+}
+
 const TB = (a, ic, label, text = '') => `<button type="button" class="tb" data-a="${a}" title="${label}" aria-label="${label}">${icon(ic, 17)}${text ? `<span>${text}</span>` : ''}</button>`;
 
 export function renderEdit(root, id) {
@@ -654,6 +675,7 @@ export function renderEdit(root, id) {
       <span class="grow"></span>
       <button class="btn ghost sm show-m" id="side-toggle">${icon('panel-left', 16)}<span>설정</span></button>
       <span class="muted small hide-m">문서를 눌러 바로 써요 · 자동 저장</span>
+      <button class="btn ghost sm" id="ed-theme"></button>
       <button class="btn ghost sm" id="as-tpl" title="이 문서의 틀을 양식으로 저장">${icon('layout-template', 16)}<span>양식으로 저장</span></button>
       ${helpBtn('wiki-edit', { label: '사용법' })}
     </div>
@@ -681,11 +703,14 @@ export function renderEdit(root, id) {
         <div class="seg full st-tabs">${[['struct', 'list-tree', '구조'], ['profile', 'id-card', '프로필'], ['design', 'palette', '디자인'], ['meta', 'folder-heart', '문서']].map(([k, ic, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${icon(ic, 14)}<span>${n}</span></button>`).join('')}</div>
         <div class="st-body" id="st-body"></div>
       </aside>
-      <div class="st-canvas"><div class="nw-paper"><div id="nwdoc" class="nw-edit-doc" data-wtype="${it.type}"></div></div></div>
+      <div class="st-canvas"><div class="nw-paper nw-edit-paper"><div id="nwdoc" class="nw-edit-doc" data-wtype="${it.type}"></div></div></div>
     </div>`;
 
   const elDoc = root.querySelector('#nwdoc');
   const side = root.querySelector('#st-body');
+  const paper = root.querySelector('.nw-edit-paper'); const themeBtn = root.querySelector('#ed-theme');
+  applyEdTheme(paper, themeBtn);
+  themeBtn.onclick = () => { toggleEdTheme(); applyEdTheme(paper, themeBtn); };
 
   // ----- 저장 -----
   let timer = null;

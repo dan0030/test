@@ -757,6 +757,16 @@ button.fchip { cursor: pointer; }
 .wb-meta { display: grid; gap: 6px; }
 .nw-paper { background: #fff; color: #17191c; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: visible; }
 .nw-view, .nw-edit-doc { max-width: 1000px; margin: 0 auto; }
+/* 문서 에디터 어둡게: 문서 색이 인라인으로 박혀 있어 색을 뒤집어 보여줌(저장되는 색은 그대로).
+   사진은 한 번 더 뒤집어 원래 색으로. 화면이 어두우면 따라가고, .nw-light/.nw-dark로 에디터만 바꿀 수 있음 */
+.nw-edit-paper.nw-dark { filter: invert(1) hue-rotate(180deg) contrast(.88); box-shadow: none; border-color: #d0d0d0; }
+.nw-edit-paper.nw-dark :is(img, video, iframe, canvas, picture) { filter: contrast(1.136) invert(1) hue-rotate(180deg); }
+:root[data-theme="dark"] .nw-edit-paper:not(.nw-light) { filter: invert(1) hue-rotate(180deg) contrast(.88); box-shadow: none; border-color: #d0d0d0; }
+:root[data-theme="dark"] .nw-edit-paper:not(.nw-light) :is(img, video, iframe, canvas, picture) { filter: contrast(1.136) invert(1) hue-rotate(180deg); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .nw-edit-paper:not(.nw-light) { filter: invert(1) hue-rotate(180deg) contrast(.88); box-shadow: none; border-color: #d0d0d0; }
+  :root:not([data-theme]) .nw-edit-paper:not(.nw-light) :is(img, video, iframe, canvas, picture) { filter: contrast(1.136) invert(1) hue-rotate(180deg); }
+}
 .nw-view .wlink, .nw-edit-doc .wlink { color: #0275d8; border-bottom: 1px dashed currentColor; }
 .nw-view .wlink.red { color: #d9434f; }
 .nw-edit-doc [contenteditable="true"] { outline: none; border-radius: 4px; transition: box-shadow .15s; }
@@ -836,6 +846,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 }
 
 .seg button, .btn, .tab, .fchip, .chip, .type-tag { white-space: nowrap; }
+/* 프로필 표 머리(이름·영문 이름·부제)는 인라인 span이라 비어 있으면 입력 커서가 안 보임 → inline-block으로 */
+.nw-edit-doc .nw-pf-head[contenteditable] { display: inline-block; min-width: 2px; max-width: 100%; vertical-align: top; }
+.nw-edit-doc .nw-pf-head[contenteditable]:empty { text-align: left; }
 .nw-edit-doc [data-pf="title"]:empty::before { content: '캐릭터 이름'; }
 .nw-edit-doc [data-pf="subtitle"]:empty::before { content: '영문 이름 · 부제'; }
 .nw-edit-doc[data-wtype="world"] [data-pf="title"]:empty::before { content: '이름'; }
