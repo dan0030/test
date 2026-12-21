@@ -37,11 +37,14 @@ const ALLOWED_TAGS = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', '
   'h5', 'h6', 'small', 'del', 'ins', 'code', 'pre', 'details', 'summary', 'caption', 'tfoot', 'colgroup', 'col', 'dl', 'dt', 'dd', 'center', 'abbr', 'q', 'cite', 'kbd'];
 const ALLOWED_ATTR = ['data-src', 'style', 'href', 'src', 'alt', 'title', 'color', 'size', 'face', 'class', 'data-wiki', 'colspan', 'rowspan', 'width', 'height', 'target', 'rel',
   'open', 'align', 'valign', 'bgcolor', 'border', 'cellpadding', 'cellspacing', 'span', 'lang', 'dir'];
+// 주소가 아닌 속성. DOMPurify 는 여기 없는 속성 값을 ALLOWED_URI_REGEXP(주소 검사)로 걸러서
+// 글자 크기(size="5")·글꼴(face="…")·표 칸 합치기(colspan="2")·정렬(align) 같은 값이 저장할 때 지워졌음
+const URI_SAFE_ATTR = ALLOWED_ATTR.filter((a) => !['href', 'src', 'data-src'].includes(a));
 export function sanitize(html) {
   if (!window.DOMPurify) return esc(html);
   hookPurify();
   return window.DOMPurify.sanitize(html || '', {
-    ALLOWED_TAGS, ALLOWED_ATTR,
+    ALLOWED_TAGS, ALLOWED_ATTR, ADD_URI_SAFE_ATTR: URI_SAFE_ATTR,
     ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|data:image\/(?:png|jpe?g|gif|webp);base64,|#|\/)/i,
   });
 }
