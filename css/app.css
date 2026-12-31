@@ -1030,6 +1030,14 @@ a.stat { color: var(--accent-ink); }
 .rich-area:focus { outline: none; border-color: var(--accent); }
 .rich-area.is-empty::before { content: attr(data-ph); color: var(--muted, #9a9aa8); pointer-events: none; }
 .rich-area a { color: var(--accent-ink); text-decoration: underline; }
+.rich-bar .tb-html { width: auto; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; }
+/* HTML 로 직접 쓴 본문 (썰 · 공동작업실 글): 넓은 표는 칸 안에서 밀어 보고, 위치 지정한 상자도 칸 밖으로 나가지 않게 */
+.ssul-body, .room-text, .rich-area { position: relative; isolation: isolate; overflow-x: auto; }
+.ssul-body img, .room-text img, .rich-area img { max-width: 100%; }
+.ssul-body img:not([height]), .room-text img:not([height]), .rich-area img:not([height]) { height: auto; }
+:is(.ssul-body, .room-text, .rich-area) :is(p, h1, h2, h3, h4, h5, h6) { margin: 0 0 .6em; }
+:is(.ssul-body, .room-text, .rich-area) blockquote { margin: 10px 0; padding: 8px 14px; border-left: 4px solid var(--accent); background: var(--surface-2); }
+:is(.ssul-body, .room-text, .rich-area) hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 
 /* 이메일 확인 안내 */
 .email-notice .btn-row { margin-top: 8px; }
