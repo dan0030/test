@@ -1,5 +1,5 @@
 // TRPG 탭 (지금은 모든 이용자에게 무료 — 서버 site_config.trpg_free. 끄면 아래 코드·이용권 방식으로 돌아감)
-// - 페어 폴더와 별개로 TRPG 자료만 모아두는 곳: 시나리오 모음 / TRPG 자료 모음 / 플레이 로그 모음
+// - 캐릭터 폴더와 별개로 TRPG 자료만 모아두는 곳: 시나리오 모음 / TRPG 자료 모음 / 플레이 로그 모음
 // - 포스타입·투비컨티뉴드에서 산 코드를 입력하면 열림. 설정에서 메뉴에 안 보이게 숨길 수 있음
 // - 기록(글)은 기본 공간과 따로 TRPG 전용 20MB, 사진은 기본 사진 공간을 함께 씀 (서버에서 강제)
 // - 코드 확인·이용 기간은 서버 함수(redeem_trpg_code · my_trpg)가 처리. 화면은 표시만 함
@@ -146,7 +146,7 @@ function shell(root, tab, right = '') {
   const st = trpgState();
   root.classList.toggle('trpg-ro', readOnly());
   root.innerHTML = `
-    ${pageHead('dices', 'TRPG', '페어 폴더와 따로, TRPG 시나리오·자료·플레이 로그만 모아두는 곳이에요.', right)}
+    ${pageHead('dices', 'TRPG', '캐릭터 폴더와 따로, TRPG 시나리오·자료·플레이 로그만 모아두는 곳이에요.', right)}
     ${st.expired ? `<div class="warn-box trpg-exp">${icon('clock', 15)} 이용 기간이 끝났어요. 자료는 그대로 보관돼 있고 읽거나 지울 수는 있어요. <a href="#/settings">설정</a>에서 코드를 다시 등록하면 이어서 쓸 수 있어요.</div>` : ''}
     <div class="trpg-space" title="TRPG 기록은 기본 저장 공간과 따로, 사진은 기본 사진 공간을 함께 써요">
       ${icon('hard-drive', 15)}<span>TRPG 기록 공간 <b>${usedText()}</b></span>
@@ -184,7 +184,7 @@ function renderLocked(root) {
       <div class="tl-badge">${icon('dices', 34)}</div>
       <span class="chip warn">${icon('lock', 12)} 유료 기능</span>
       <h1>TRPG 탭</h1>
-      <p class="muted">페어 폴더와 따로, TRPG 시나리오·세션 자료·플레이 로그를 한곳에 정리해요.</p>
+      <p class="muted">캐릭터 폴더와 따로, TRPG 시나리오·세션 자료·플레이 로그를 한곳에 정리해요.</p>
       ${CONFIG.TRPG_PRICE ? `<p class="tl-price">${icon('tag', 15)} ${esc(CONFIG.TRPG_PRICE)}</p>` : ''}
       <div class="tl-feats">
         <div>${icon('book-marked', 22)}<b>시나리오 모음</b><span>가고 싶은 시나리오 링크를 썸네일·룰·인원·장르·플레이타임 태그와 함께 모아요. 플레이 횟수와 로그 바로가기도 보여요.</span></div>
