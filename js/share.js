@@ -49,6 +49,7 @@ async function buildSnapshot(it) {
     html = `<article class="o-ssul"><h1>${esc(title || '제목 없는 썰')}</h1>
       <p class="o-meta">${esc(d.date || '')} ${(d.tags || []).map((t) => `<span class="o-tag">#${esc(t)}</span>`).join(' ')}</p>
       ${(d.toggles || []).map((t) => `<details ${t.open === false ? '' : 'open'}><summary>${esc(t.title || '(소제목 없음)')}</summary><div class="o-body">${richOrText(t.html, t.body)}</div></details>`).join('')}</article>`;
+    html = await inlineImages(html);
   }
   return { kind, title: title.slice(0, 200), html };
 }

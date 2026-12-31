@@ -7,7 +7,7 @@ import { store } from '../store.js';
 import * as Notify from '../notify.js';
 import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce, TYPES } from '../ui.js';
 import { pageHead } from '../common.js';
-import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
+import { richToolsHTML, bindRich, cleanRichHtml } from '../form.js';
 import { removeRoomFolder } from '../images.js';
 import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos, renderRoomSsulArchive } from './room-folder.js';
 import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
@@ -313,7 +313,7 @@ async function renderPostView(root, roomId, postId) {
     <article class="room-doc card">
       <h1>${esc(p.title || '제목 없는 글')}</h1>
       <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)} ${esc(p.updated_by)} 수정</span></p>
-      <div class="room-text">${cleanInlineHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
+      <div class="room-text">${cleanRichHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
     </article>
     <div id="pv-comments"></div>`;
   mountRoomComments(root.querySelector('#pv-comments'), { post: p.id, pw: pwMemo.get(p.id) || null });
@@ -335,7 +335,7 @@ function renderPostEdit(view, roomId, postId) {
     if (!st.p || st.saving || (!st.dirty && !force) || (st.conflict && !force)) return;
     st.saving = true; setState('저장 중…');
     const area = root.querySelector('.rp-area');
-    const html = cleanInlineHtml(area.innerHTML);
+    const html = cleanRichHtml(area.innerHTML);
     const title = root.querySelector('#rp-title').value;
     st.dirty = false;
     try {
@@ -381,9 +381,9 @@ function renderPostEdit(view, roomId, postId) {
       <div class="ssul-form card">
         <input class="input title-in" id="rp-title" value="${esc(p.title || '')}" placeholder="글 제목" maxlength="200">
         <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${p.mine ? '내 글' : `${esc(p.author)}의 글 · 함께 편집 중`} · 마지막 수정 ${esc(p.updated_by)} ${timeAgo(p.updated_at)}</span></p>
-        <div class="rich">${richToolsHTML()}<div class="input rich-area rp-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="글 내용" data-ph="내용을 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${cleanInlineHtml(p.html)}</div></div>
+        <div class="rich">${richToolsHTML({ html: true })}<div class="input rich-area rp-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="글 내용" data-ph="내용을 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${cleanRichHtml(p.html)}</div></div>
       </div>`;
-    bindRich(root);
+    bindRich(root, { room: roomId });
     root.querySelector('#rp-set')?.addEventListener('click', async () => { await save(); const ok = await postSettings(st.p); if (ok) load(); });
     root.querySelector('#rp-del')?.addEventListener('click', () => deletePost(roomId, st.p));
     root.querySelector('#rp-save').onclick = () => { st.dirty = true; save({ quiet: false }); };

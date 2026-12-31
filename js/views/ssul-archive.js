@@ -6,8 +6,8 @@
 // - 화면 미리보기는 sandbox iframe (스크립트는 되지만 O-note 화면·로그인 정보에는 손댈 수 없음)
 import { all, get, create, update, remove, settings, updateSettings } from '../store.js';
 import { icon, esc, toast, confirmBox, debounce, download, htmlToText, isRef, emptyState, pickFile, modal } from '../ui.js';
-import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
-import { saveImage, saveRoomImage, inlineData } from '../images.js';
+import { richToolsHTML, bindRich, cleanInlineHtml, cleanRichHtml, isBlockHtml } from '../form.js';
+import { saveImage, saveRoomImage, inlineData, inlineImages } from '../images.js';
 import { rpc } from './room-rpc.js';
 
 // ---------------- 공용 ----------------
@@ -50,10 +50,10 @@ function memo(fn) {
     return r;
   };
 }
-const clean = memo(cleanInlineHtml);
-// 정리된 꾸민 글(cleanInlineHtml 결과: 글자 꾸밈 태그와 <br>만 있음) → 글자만. DOMPurify를 다시 돌리지 않아 빠름
+const clean = memo(cleanRichHtml);
+// 정리된 꾸민 글(cleanRichHtml 결과) → 글자만. DOMPurify를 다시 돌리지 않아 빠름
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-const cleanText = memo((h) => h.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m, k) => ENT[k]));
+const cleanText = memo((h) => h.replace(/<br\s*\/?>|<\/(?:p|div|h[1-6]|li|tr|td|th|blockquote|dt|dd|summary|figcaption)>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m, k) => ENT[k]));
 const fileBase = (s) => (s || 'ssul-archive').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'ssul-archive';
 
 // O-note 꾸민 글(줄바꿈 = <br>) → 아카이브 문단 (빈 줄 = 문단 나눔)
@@ -73,7 +73,8 @@ export function markupToHtml(text) {
 }
 
 // 썰(부분 = 토글) → 아카이브 본문
-const parasOf = memo((h) => paras(clean(h)));
+// HTML 로 직접 쓴 글(블록이 있는 글)은 문단으로 쪼개지 않고 쓴 모양 그대로
+const parasOf = memo((h) => { const c = clean(h); return isBlockHtml(c) ? `<div class="ss-html">${c}</div>` : paras(c); });
 const partsHtml = (parts) => (parts || []).map((t) => `${t.title ? `<h4 class="ss-sub">${esc(t.title)}</h4>` : ''}${parasOf(t.html || '')}`).join('');
 const partsText = (parts) => (parts || []).map((t) => `${t.title || ''} ${cleanText(clean(t.html || ''))}`).join(' ').replace(/\s+/g, ' ').trim();
 
@@ -129,7 +130,7 @@ async function buildData(cfg, posts) {
   const theme = { ...cfg.theme, bgImage, customFontCss: String(cfg.theme.customFontCss || '').replace(/</g, '') };
   return {
     site, theme, categories: cfg.categories,
-    posts: posts.map((p) => ({ id: p.id, title: p.title || '', date: p.date || '', tags: p.tags || [], category: p.category || '', pinned: !!p.pinned, summary: p.summary || '', html: partsHtml(p.parts), text: partsText(p.parts) })),
+    posts: await Promise.all(posts.map(async (p) => ({ id: p.id, title: p.title || '', date: p.date || '', tags: p.tags || [], category: p.category || '', pinned: !!p.pinned, summary: p.summary || '', html: await inlineImages(partsHtml(p.parts)), text: partsText(p.parts) }))),
   };
 }
 
@@ -147,8 +148,8 @@ const postToData = (p, old = []) => ({
   title: p.title || '', date: p.date || '', tags: p.tags || [], category: p.category || '', pinned: !!p.pinned, summary: p.summary || '',
   toggles: (p.parts || []).map((t) => {
     const o = old.find((x) => x.id === t.id);
-    const html = cleanInlineHtml(t.html || '');
-    return { id: t.id, title: t.title || '', html, body: htmlToText(html).replace(/\n{3,}/g, '\n\n').trim(), open: o ? o.open !== false : true };
+    const html = cleanRichHtml(t.html || '');
+    return { id: t.id, title: t.title || '', html, body: (isBlockHtml(html) ? cleanText(html) : htmlToText(html)).replace(/\n{3,}/g, '\n\n').trim(), open: o ? o.open !== false : true };
   }),
 });
 
@@ -227,7 +228,7 @@ export function roomSource(roomId, folder, canEdit) {
   const save = async (p) => {
     const k = known.get(p.id);
     if (!k) throw new Error('room_post_not_found');
-    const html = cleanInlineHtml(p.parts?.[0]?.html || '');
+    const html = cleanRichHtml(p.parts?.[0]?.html || '');
     let v = k.version;
     if (html !== k.parts[0].html || p.title !== k.title) {
       const r = await rpc('room_post_save', { p_room: roomId, p_post: p.id, p_title: p.title || '', p_html: html, p_chars: textLen(html), p_version: v, p_pw: null, p_force: false });
@@ -244,7 +245,7 @@ export function roomSource(roomId, folder, canEdit) {
     k.version = v;
   };
   return {
-    key: `room:${folder.id}`, toggles: false, canEdit, room: true,
+    key: `room:${folder.id}`, toggles: false, canEdit, room: true, roomId,
     name: folder.data.title || '',
     getConfig: () => folder.data.ssulArchive,
     saveConfig: (cfg) => folder.room.update({ ssulArchive: cfg }, { silent: true }),
@@ -454,7 +455,7 @@ export function renderArchiveEditor(view, src, opts = {}) {
         <button type="button" class="icon-btn sm" data-part-up ${i === 0 ? 'disabled' : ''} title="위로" aria-label="위로">${icon('arrow-up', 15)}</button>
         <button type="button" class="icon-btn sm" data-part-down ${i === n - 1 ? 'disabled' : ''} title="아래로" aria-label="아래로">${icon('arrow-down', 15)}</button>
         <button type="button" class="icon-btn sm danger" data-part-del title="이 부분 삭제" aria-label="이 부분 삭제" ${n <= 1 ? 'disabled' : ''}>${icon('trash', 15)}</button></div>` : ''}
-      <div class="rich">${richToolsHTML()}<div class="input rich-area sa-part-b" contenteditable="true" role="textbox" aria-multiline="true" aria-label="썰 내용" data-ph="썰 내용을 붙여넣거나 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요." style="min-height:10em">${cleanInlineHtml(t.html || '')}</div></div>
+      <div class="rich">${richToolsHTML({ html: true })}<div class="input rich-area sa-part-b" contenteditable="true" role="textbox" aria-multiline="true" aria-label="썰 내용" data-ph="썰 내용을 붙여넣거나 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요." style="min-height:10em">${cleanRichHtml(t.html || '')}</div></div>
     </div>`;
   const postForm = (p) => {
     const ro = p.canEdit === false;
@@ -536,7 +537,7 @@ export function renderArchiveEditor(view, src, opts = {}) {
     const y = panel.scrollTop;
     panel.innerHTML = TABS.find((t) => t[0] === st.tab)[3]();
     root.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === st.tab));
-    bindRich(panel);
+    bindRich(panel, { room: src.roomId });
     if (st.tab === 'export') fillExport();
     panel.scrollTop = y;
   };
@@ -634,7 +635,7 @@ export function renderArchiveEditor(view, src, opts = {}) {
     const box = el.closest('[data-part]'); if (!box) return;
     const part = p.parts.find((t) => t.id === box.dataset.part); if (!part) return;
     if (el.classList.contains('sa-part-t')) part.title = el.value;
-    else if (el.classList.contains('sa-part-b')) part.html = el.textContent.trim() ? cleanInlineHtml(el.innerHTML) : '';
+    else if (el.classList.contains('sa-part-b')) part.html = cleanRichHtml(el.innerHTML);
     postChanged(p);
   });
   root.addEventListener('change', async (e) => {
@@ -701,7 +702,7 @@ export function renderArchiveEditor(view, src, opts = {}) {
       const id = el.closest('[data-part]').dataset.part; const i = p.parts.findIndex((x) => x.id === id);
       if (el.hasAttribute('data-part-del')) {
         const part = p.parts[i];
-        if ((part.title || htmlToText(part.html).trim()) && !(await confirmBox('이 부분(토글)을 지울까요?', '삭제', true))) return;
+        if ((part.title || part.html) && !(await confirmBox('이 부분(토글)을 지울까요?', '삭제', true))) return;
         p.parts.splice(i, 1);
       } else {
         const j = el.hasAttribute('data-part-up') ? i - 1 : i + 1; if (j < 0 || j >= p.parts.length) return;
@@ -801,7 +802,7 @@ export function renderArchiveEditor(view, src, opts = {}) {
       title: String(p.title || ''), date: /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : today(),
       tags: (Array.isArray(p.tags) ? p.tags : String(p.tags || '').split(',')).map((x) => String(x).trim()).filter(Boolean),
       category: known.has(p.category) ? p.category : '', pinned: !!p.pinned, summary: String(p.summary || ''),
-      parts: [{ id: src.toggles ? tid() : 'body', title: '', html: p.html != null ? cleanInlineHtml(String(p.html).replace(/<h4 class="ss-sub">([\s\S]*?)<\/h4>/g, '<b>$1</b><br>').replace(/<\/p>/g, '</p><br><br>')).replace(/(?:<br>\s*){3,}/g, '<br><br>') : markupToHtml(String(p.content || '')) }],
+      parts: [{ id: src.toggles ? tid() : 'body', title: '', html: /class="ss-html"/.test(p.html || '') ? cleanRichHtml(p.html) : p.html != null ? cleanInlineHtml(String(p.html).replace(/<h4 class="ss-sub">([\s\S]*?)<\/h4>/g, '<b>$1</b><br>').replace(/<\/p>/g, '</p><br><br>')).replace(/(?:<br>\s*){3,}/g, '<br><br>') : markupToHtml(String(p.content || '')) }],
     }));
     if (list.length) await addMany(list.reverse());
     st.postId = null; st.bulk = false; st.preview = '';

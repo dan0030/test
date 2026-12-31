@@ -5,7 +5,7 @@
 // - 불러오기는 언제나 '복사본'. 개인 작업실 원본은 그대로이고, 다른 참여자에게는 불러온 것만 보임
 import { store, all, inFolder } from '../store.js';
 import { icon, esc, modal, toast, TYPES, isRef, htmlToText, debounce, emptyState, folderIcon, timeAgo, confirmBox, bgAttrs } from '../ui.js';
-import { cleanInlineHtml, richOrText } from '../form.js';
+import { cleanInlineHtml, cleanRichHtml, richOrText } from '../form.js';
 import { saveRoomImage, copyToRoom, removeRoomImages } from '../images.js';
 import { newFolderDialog, membersOf, membersHTML } from '../common.js';
 import { renderPhotos } from './folder-extras.js';
@@ -413,7 +413,7 @@ export function itemToRoomPost(it) {
   else if (it.type === 'plot') html = plotToRich(d);
   else if (it.type === 'ssul') html = ssulToRich(d);
   else if (it.type === 'memo') html = esc(d.text || '').replace(/\n/g, '<br>');
-  html = cleanInlineHtml(html);
+  html = it.type === 'ssul' ? cleanRichHtml(html) : cleanInlineHtml(html); // 썰은 HTML 로 쓴 모양(표·상자·사진) 그대로
   let title = d.title || '';
   if (!title && (it.type === 'character' || it.type === 'world') && d.nw && window.NWR) title = window.NWR.plainText(d.nw.title || '');
   if (!title && it.type === 'memo') title = (d.text || '').split('\n')[0].slice(0, 40);
@@ -450,6 +450,7 @@ async function importItems(roomId, folderId, items, { vis, link }, memo) {
         if (link && res?.id) await linkImported(it, roomId, roomName, res.id, data, memo);
       } else {
         const p = itemToRoomPost(it);
+        for (const ref of new Set(p.html.match(/oimg:[\w-]+\/[\w.-]+/g) || [])) p.html = p.html.split(ref).join(await copyRefs(roomId, ref, memo));
         await rpc('room_post_import', { p_folder: folderId, p_kind: p.kind, p_title: p.title, p_html: p.html, p_chars: textLen(p.html), p_visibility: vis, p_data: null });
       }
       made++;
