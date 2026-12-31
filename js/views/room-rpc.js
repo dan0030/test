@@ -5,9 +5,11 @@ import { store } from '../store.js';
 
 const TTL = 30 * 1000;
 // 결과를 기억해도 되는 읽기 함수 (채팅·비밀번호 글처럼 매번 새로 받아야 하는 것은 제외)
-const READS = new Set(['room_get', 'room_pfolders', 'room_pfolder_get', 'room_posts', 'room_wishes', 'room_photos_get', 'room_deadlines', 'room_todos', 'room_ssul_posts']);
+const READS = new Set(['room_get', 'room_pfolders', 'room_pfolder_get', 'room_posts', 'room_wishes', 'room_photos_get', 'room_deadlines', 'room_todos', 'room_ssul_posts', 'room_hearts']);
 // 서버에서 아무것도 바꾸지 않는 함수 (캐시를 비우지 않음)
 const PURE = new Set(['my_rooms', 'room_comments', 'room_chat_new', 'room_chat_reads', 'room_chat_mutes', 'room_chat_since', 'room_chat_before', 'room_dm_list', 'room_post_get', 'room_img_used', 'my_usage']);
+// 다른 자료에는 영향이 없는 쓰기: 적어 둔 읽기 결과만 버림
+const ONLY = { room_heart_set: 'room_hearts' };
 const cache = new Map(); // key → { at, p }
 
 const keyOf = (fn, args) => `${fn}:${JSON.stringify(args || {})}`;
@@ -23,7 +25,8 @@ async function call(fn, args) {
 export async function rpc(fn, args, { fresh = false } = {}) {
   if (!READS.has(fn)) {
     const r = await call(fn, args);
-    if (!PURE.has(fn)) cache.clear(); // 무언가 바뀌었으니 기억한 자료는 버림
+    if (ONLY[fn]) [...cache.keys()].forEach((k) => { if (k.startsWith(`${ONLY[fn]}:`)) cache.delete(k); });
+    else if (!PURE.has(fn)) cache.clear(); // 무언가 바뀌었으니 기억한 자료는 버림
     return r;
   }
   const key = keyOf(fn, args);
@@ -41,6 +44,7 @@ export function prefetchRoom(roomId, day) {
     ['room_pfolders', { p_room: roomId }],
     ['room_wishes', { p_room: roomId }],
     ['room_photos_get', { p_room: roomId }],
+    ['room_hearts', { p_room: roomId }],
     ['room_deadlines', { p_room: roomId }],
     ['room_todos', { p_room: roomId, p_day: day }],
   ];

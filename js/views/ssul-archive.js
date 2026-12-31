@@ -192,7 +192,7 @@ const roomToPost = (g) => {
     id: g.id, title: g.title || '', date: d.date || (g.created_at || '').slice(0, 10), tags: Array.isArray(d.tags) ? d.tags : [],
     category: d.category || '', pinned: !!d.pinned, summary: d.summary || '',
     parts: [{ id: 'body', title: '', html: clean(g.html || '') }],
-    canEdit: !!g.can_edit, version: g.version, data: d,
+    canEdit: !!g.can_edit, mine: !!g.mine, version: g.version, data: d,
   };
 };
 async function pool(list, n, fn) {
@@ -261,6 +261,7 @@ export function roomSource(roomId, folder, canEdit) {
     viewHref: (id) => `#/room/${roomId}/p/${id}`,
     editHref: (id) => `#/room/${roomId}/p/${id}/edit`,
     listHref: `${base}?tab=ssul`,
+    hearts: folder.room.hearts || null, // 폴더 화면에서만 (꾸미기 화면에는 없음)
     editorHref: `${base}/ssul-archive/edit`,
     editorLink: (post) => `${base}/ssul-archive/edit${post ? `?post=${encodeURIComponent(post)}` : ''}`,
     saveImage: (file) => saveRoomImage(roomId, file, 'content'),
@@ -285,6 +286,7 @@ function listen() {
       if (m.ssulArchive === 'ready') { h.ready = true; if (h.payload) f.contentWindow.postMessage(h.payload, '*'); }
       if (m.ssulArchive === 'h') { if (h.auto) f.style.height = `${Math.max(240, Math.min(+m.h || 0, 30000))}px`; if (h.onHeight) h.onHeight(); }
       if (m.ssulArchive === 'edit' && m.id && h.onEdit) h.onEdit(String(m.id));
+      if (m.ssulArchive === 'heart' && m.id && h.onHeart) h.onHeart(String(m.id));
       if (m.ssulArchive === 's' && h.onScroll) h.onScroll(+m.y || 0);
     }
   });
@@ -311,12 +313,16 @@ function frameRender(f, key, data, opts) {
 export async function mountArchive(box, src) {
   box.innerHTML = '';
   let posts = [];
+  const H = src.hearts?.ready ? src.hearts : null;
+  // 틀 안의 썰마다 보여 줄 하트 (공동작업실만)
+  const heartsOf = (list) => (H ? Object.fromEntries(list.map((p) => { const h = H.get('post', p.id); return [p.id, { n: h.n, me: h.me, names: h.names || [], mine: !!p.mine }]; })) : null);
   const wrap = document.createElement('div');
   wrap.className = 'sa-view is-loading';
   const f = makeFrame({
     auto: true,
     onHeight: () => wrap.classList.remove('is-loading'),
     onEdit: (id) => { const p = posts.find((x) => x.id === id); location.hash = p && p.canEdit === false ? src.viewHref(id) : src.editorLink(id); },
+    onHeart: (id) => { const p = posts.find((x) => x.id === id); if (H && p && !p.mine) H.toggle('post', id, { onChange: () => f.contentWindow?.postMessage({ ssulFrame: 'hearts', hearts: heartsOf([p]) }, '*') }); },
   });
   f.className = 'sa-view-frame';
   wrap.appendChild(f);
@@ -331,7 +337,7 @@ export async function mountArchive(box, src) {
   const cfg = normConfig(src.getConfig(), src.name);
   const data = await buildData(cfg, posts);
   if (!box.isConnected) return;
-  frameRender(f, src.key, data, { rid: cfg.site.rid, start: '', pad: '36px 12px 44px', edit: '✎ 편집', fit: true });
+  frameRender(f, src.key, data, { rid: cfg.site.rid, start: '', pad: '36px 12px 44px', edit: '✎ 편집', fit: true, hearts: heartsOf(posts) });
   if (posts.hidden) box.insertAdjacentHTML('beforeend', `<p class="muted small sa-note">${icon('lock', 13)} 비밀번호 글이나 볼 수 없는 썰 ${posts.hidden}편은 아카이브에 나오지 않아요.</p>`);
 }
 

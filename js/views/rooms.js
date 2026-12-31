@@ -14,6 +14,7 @@ import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
 import { renderRoomWishes } from './room-wishes.js';
 import { dropPostLinks, dropRoomLinks, dropMissingRooms } from './room-link.js';
 import { mountRoomComments } from './room-comments.js';
+import { mountPostHeart } from './room-hearts.js';
 import { rpc, prefetchRoom, rememberRoom, recalledRoom, forgetRoom } from './room-rpc.js';
 import { attachListDrag, dragHandle } from '../listdrag.js';
 import { colorPick, bindColorPick, pickedColor, normHex } from '../colors.js';
@@ -315,7 +316,9 @@ async function renderPostView(root, roomId, postId) {
       <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)} ${esc(p.updated_by)} 수정</span></p>
       <div class="room-text">${cleanInlineHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
     </article>
+    <div id="pv-heart"></div>
     <div id="pv-comments"></div>`;
+  mountPostHeart(root.querySelector('#pv-heart'), { room: roomId, post: p.id, mine: p.mine, pw: pwMemo.get(p.id) || null });
   mountRoomComments(root.querySelector('#pv-comments'), { post: p.id, pw: pwMemo.get(p.id) || null });
   root.querySelector('#pv-del')?.addEventListener('click', () => deletePost(roomId, p));
 }
