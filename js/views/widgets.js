@@ -21,7 +21,7 @@ const W = () => {
 };
 const save = (fn) => updateSettings((d) => { d.widgets = d.widgets || {}; fn(d.widgets); });
 
-// 페어 폴더 커미션 탭에서 '신청함' 상태이고 마감일이 있는 커미션 (받은 커미션은 빼고)
+// 캐릭터 폴더 커미션 탭에서 '신청함' 상태이고 마감일이 있는 커미션 (받은 커미션은 빼고)
 const COMM_COLOR = '#16a394';
 function commissionDues() {
   const out = [];

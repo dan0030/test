@@ -61,7 +61,7 @@ export function folderPicker(it) {
   return `<div class="fpick" data-fpick="${it.id}">
     ${icon('folder-heart', 16)}
     ${folders.map((f) => `<button type="button" class="fchip ${sel.has(f.id) ? 'on' : ''}" data-f="${f.id}" style="--c:${f.data.color || '#ccc'}">${folderIcon(f.data, '')} ${esc(f.data.title)}</button>`).join('')}
-    <button type="button" class="fchip add" data-fnew>${icon('plus', 14)} 새 페어 폴더</button>
+    <button type="button" class="fchip add" data-fnew>${icon('plus', 14)} 새 캐릭터 폴더</button>
   </div>`;
 }
 
@@ -105,13 +105,13 @@ export async function newFolderDialog(existing, opts = {}) {
   const d = existing?.data || {};
   const emojis = ['💞', '💘', '🌙', '🌸', '🔥', '🗡️', '🍰', '⭐', '🐺', '🦊', '🌊', '🎀', '☕', '🎭', '👑', '🪐'];
   const res = await modal({
-    title: existing ? '페어 폴더 수정' : '새 페어 폴더 만들기',
+    title: existing ? '캐릭터 폴더 수정' : '새 캐릭터 폴더 만들기',
     body: `
-      <p class="muted small">${icon('info', 14)} 페어(CP)·작품·AU별로 폴더를 만들면 캐릭터, 세계관, 연성, 플롯을 한곳에서 모아볼 수 있어요.</p>
-      <label class="lbl">폴더 이름 (페어 이름)</label>
-      <input class="input" id="fn" value="${esc(d.title || '')}" placeholder="예: 공×수, 작품명 AU" maxlength="60">
-      <label class="lbl">멤버 (캐릭터)</label>
-      <p class="muted small">1명이면 단독·드림 폴더, 2명이면 페어, 3명 이상이면 트리오·그룹 같은 다인 페어가 돼요.</p>
+      <p class="muted small">${icon('info', 14)} 캐릭터·페어(CP)·세계관·작품 등 원하는 단위로 폴더를 만들면 캐릭터, 세계관, 연성, 플롯을 한곳에서 모아볼 수 있어요.</p>
+      <label class="lbl">폴더 이름</label>
+      <input class="input" id="fn" value="${esc(d.title || '')}" placeholder="예: 캐릭터 이름, 공×수, 세계관·작품명" maxlength="60">
+      <label class="lbl">멤버 (캐릭터, 선택)</label>
+      <p class="muted small">1명이면 단독·드림, 2명이면 페어, 3명 이상이면 그룹 폴더가 돼요. 세계관이나 작품 단위로 쓸 때는 비워 두어도 돼요.</p>
       <div class="mem-list" id="fm">${(existing ? membersOf(d) : ['', '']).map((m, i) => memberRow(m, existing ? i : '')).join('')}</div>
       <button type="button" class="btn ghost sm" id="fm-add">${icon('user-plus', 15)}<span>멤버 추가</span></button>
       <label class="lbl">한 줄 소개</label>

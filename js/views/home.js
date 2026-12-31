@@ -22,7 +22,7 @@ export function renderHome(root) {
     quick: () => (quick.length ? `<h2 class="sec-h">${icon('zap', 18)} 바로 시작하기</h2>
       <div class="quick-grid">${quick.map(([, h, ic, t, d]) => `<a class="quick" href="${h}"><span class="q-ic">${icon(ic, 22)}</span><b>${t}</b><span>${d}</span></a>`).join('')}</div>` : ''),
     rooms: () => (store.mode === 'cloud' ? '<div class="home-rooms" id="home-rooms"></div>' : ''),
-    folders: () => (folders.length ? `<h2 class="sec-h">${icon('folder-heart', 18)} <span>페어 폴더</span> <a class="more" href="#/folders">전체 보기</a></h2>
+    folders: () => (folders.length ? `<h2 class="sec-h">${icon('folder-heart', 18)} <span>캐릭터 폴더</span> <a class="more" href="#/folders">전체 보기</a></h2>
       <div class="chip-row">${folders.map((f) => `<a class="fchip big" style="--c:${f.data.color}" href="#/folder/${f.id}">${folderIcon(f.data)} ${esc(f.data.title)}</a>`).join('')}</div>` : ''),
     pinned: () => (pinned.length ? `<h2 class="sec-h">${icon('pin', 18)} <span>고정한 메모</span> <a class="more" href="#/memo">메모 전체</a></h2>
       <div class="memo-grid">${pinned.map((m) => `<a class="memo" href="#/memo?open=${m.id}" style="background:${m.data.color}"><div class="memo-text">${esc(m.data.text || '').replace(/\n/g, '<br>')}</div></a>`).join('')}</div>` : ''),

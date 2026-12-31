@@ -1,4 +1,4 @@
-// 페어 폴더의 '사진' 탭 · '커미션' 탭
+// 캐릭터 폴더의 '사진' 탭 · '커미션' 탭
 // - 사진: 이 폴더에 직접 모은 사진(올리기 / 이미지 주소) + 폴더 안 문서에 들어 있는 사진을 한곳에서 보기
 // - 커미션: 커미션 링크를 위시리스트로 모으고, 사이트 제목·설명·대표 이미지를 미리보기 카드로 보여줌
 //   (미리보기는 O-note 서버 함수 link-preview가 읽어 오고, 결과는 폴더에 저장해 같은 링크를 다시 부르지 않음)
@@ -8,9 +8,10 @@ import { imgAttrs, icon, esc, emptyState, modal, toast, confirmBox, isRef, TYPES
 import { saveImage, LIMITS } from '../images.js';
 import { itemHref, pageHead } from '../common.js';
 import { readMode, writeMode, modeSeg } from '../viewmode.js';
+import { heartHTML, heartLine, bindHearts, bindHeartLine } from './room-hearts.js';
 
 // ---------------- 공통 ----------------
-// 폴더 자료 고치기·사진 올리기: 개인 페어 폴더는 내 기록에, 공동작업실 폴더(f.room)는 작업실 서버에
+// 폴더 자료 고치기·사진 올리기: 개인 캐릭터 폴더는 내 기록에, 공동작업실 폴더(f.room)는 작업실 서버에
 export const fUpdate = (f, patch, opts) => (f.room ? f.room.update(patch, opts) : update(f.id, patch, opts));
 export const fSaveImage = (f, file, kind) => (f.room ? f.room.saveImage(file, kind) : saveImage(file, kind));
 const fHref = (f, tab) => (f.room ? f.room.href(tab) : `#/folder/${f.id}?tab=${tab}`);
@@ -79,6 +80,8 @@ export const folderTag = (f) => `<span class="ftag" style="--c:${esc(f.data.colo
 const TAG_MAX = 10;
 const cleanTag = (t) => String(t || '').replace(/^#+/, '').replace(/\s+/g, ' ').trim().slice(0, 20);
 const tagsOf = (p) => (Array.isArray(p.tags) ? p.tags.filter((t) => typeof t === 'string' && t) : []);
+// 내가 올린 사진인지 (올린 사람은 하트가 생긴 뒤 올린 공동작업실 사진에만 적혀 있음)
+const isMine = (f, p) => !!p.by && p.by === f?.room?.me;
 function photoView(body, folders, single, view = 'all', tagSel = null) {
   const own = []; const fromWish = []; const fromDocs = [];
   folders.forEach((f) => {
@@ -111,18 +114,20 @@ function photoView(body, folders, single, view = 'all', tagSel = null) {
       ${allTags.length ? `<button type="button" class="fsel-c ${tagSel === '\u0000' ? 'on' : ''}" data-tag="\u0000">태그 없음 <span class="muted">${own.filter((p) => !tagsOf(p).length).length}</span></button>` : '<span class="muted small">사진을 눌러 태그를 붙이면 여기서 태그별로 모아 볼 수 있어요.</span>'}
     </div>` : ''}`;
   const tag = (p) => (single ? '' : folderTag(p.folder));
+  const hearts = single?.room?.hearts; // 공동작업실 사진 탭에서만
   const card = (p, i) => `<figure class="ph-item" data-i="${i}">
       <img ${extImg(p.src)} alt="${esc(p.cap || '')}" loading="lazy">
       ${tag(p) ? `<div class="ph-ftag">${tag(p)}</div>` : ''}
       ${tagging && p.own && tagsOf(p).length ? `<div class="ph-ptags">${tagsOf(p).map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
       ${p.own ? (p.cap ? `<figcaption>${esc(p.cap)}</figcaption>` : '') : p.wish ? `<figcaption class="ph-from">${icon('gift', 12)} ${esc(p.wish.title || host(p.wish.url) || '커미션')}</figcaption>` : `<figcaption class="ph-from">${icon(TYPES[p.doc.type]?.icon || 'file', 12)} ${esc(p.doc.data.title || '제목 없음')}</figcaption>`}
+      ${p.own ? heartHTML(hearts, 'photo', p.id, { mine: isMine(single, p) }) : ''}
     </figure>`;
   const empty = view === 'docs'
     ? emptyState('images', single ? '폴더 문서에 사진이 없어요' : '폴더 문서에 사진이 없어요', '캐릭터 사진, 연성 표지, 본문에 넣은 사진이 여기에 자동으로 모여요.')
-    : emptyState('images', '모아 둔 사진이 없어요', single?.room ? '공식 이미지, 레퍼런스, 합작 자료 등을 이 작업실에 함께 모아보세요.' : single ? '공식 이미지, 레퍼런스, 받은 그림 등을 이 폴더에 모아보세요.' : '사진을 올릴 때 어느 페어 폴더에 넣을지 고를 수 있어요.');
+    : emptyState('images', '모아 둔 사진이 없어요', single?.room ? '공식 이미지, 레퍼런스, 합작 자료 등을 이 작업실에 함께 모아보세요.' : single ? '공식 이미지, 레퍼런스, 받은 그림 등을 이 폴더에 모아보세요.' : '사진을 올릴 때 어느 캐릭터 폴더에 넣을지 고를 수 있어요.');
   body.innerHTML = `
     ${single?.room ? `<p class="hint">${icon('info', 14)} 작업실 참여자 모두가 함께 보는 사진 자료예요. 누구나 올리고 설명을 고치거나 지울 수 있어요. 올린 사진은 <b>작업실 사진 공간(50MB)</b>을 쓰고, 내 계정 사진 공간은 쓰지 않아요. <b>이미지 주소로 넣으면</b> 공간을 쓰지 않아요.</p>`
-    : `<p class="hint">${icon('info', 14)} ${single ? '이 페어의 사진 자료를 모아봐요. 폴더 안 문서(캐릭터·연성 등)에 들어 있는 사진도 자동으로 함께 보여요.' : '모든 페어 폴더의 사진 자료를 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 사진만 보여요.'}
+    : `<p class="hint">${icon('info', 14)} ${single ? '이 폴더의 사진 자료를 모아봐요. 폴더 안 문서(캐릭터·연성 등)에 들어 있는 사진도 자동으로 함께 보여요.' : '모든 캐릭터 폴더의 사진 자료를 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 사진만 보여요.'}
       ${cloud ? ` 올린 사진은 계정 사진 공간(${Math.round(LIMITS.user / 1048576)}MB)을 같이 써요. <b>이미지 주소로 넣으면</b> 공간을 쓰지 않아요.` : ''}</p>`}
     ${tools}
     ${list.length ? `<div class="ph-grid">${list.map(card).join('')}</div>` : empty}`;
@@ -142,6 +147,7 @@ function photoView(body, folders, single, view = 'all', tagSel = null) {
   const target = async () => single || pickFolder(folders, '사진을 넣을 폴더');
   body.querySelector('#ph-up').onclick = async () => { const f = await target(); if (f && await uploadPhotos(f, newTags)) again(); };
   body.querySelector('#ph-url').onclick = async () => { const f = await target(); if (f && await addPhotoUrl(f, newTags)) again(); };
+  if (hearts && list.length) bindHearts(body.querySelector('.ph-grid'), hearts);
   body.querySelector('.ph-grid')?.addEventListener('click', (e) => {
     const fig = e.target.closest('.ph-item');
     if (fig) lightbox(single, list, +fig.dataset.i, again, tagging ? allTags.map(([t]) => t) : null);
@@ -160,7 +166,7 @@ export async function pickFolder(folders, title) {
 }
 
 // 사진 올리기 / 주소로 넣기 (폴더 f에 저장) → 넣었으면 true
-const addPhotos = (f, items) => fUpdate(f, (dd) => ({ ...dd, photos: [...items, ...(dd.photos || [])] }), { silent: true });
+const addPhotos = (f, items) => fUpdate(f, (dd) => ({ ...dd, photos: [...items.map((x) => (f.room?.me ? { ...x, by: f.room.me } : x)), ...(dd.photos || [])] }), { silent: true });
 async function uploadPhotos(f, tags = null) {
   const files = (await pickFiles()).filter((x) => /^image\//.test(x.type));
   if (!files.length) return false;
@@ -205,6 +211,8 @@ function lightbox(f, list, start, after, known = null) {
     onOpen: (w, close) => {
       const box = w.querySelector('.lb');
       bindBroken(box);
+      const hearts = f?.room?.hearts;
+      if (hearts) bindHeartLine(box, hearts, { onChange: () => { changed = true; } });
       const draw = () => {
         const p = list[i];
         w.querySelector('.modal-head h3').textContent = `사진 ${i + 1} / ${list.length}`;
@@ -214,6 +222,7 @@ function lightbox(f, list, start, after, known = null) {
             <img ${extImg(p.src)} alt="${esc(p.cap || '')}">
             ${list.length > 1 ? `<button class="icon-btn lb-nav next" data-go="1" aria-label="다음 사진">${icon('chevron-right', 26)}</button>` : ''}
           </div>
+          ${p.own && hearts?.ready && p.id ? `<div class="lb-heart">${heartLine(hearts, 'photo', p.id, { mine: isMine(f, p) })}</div>` : ''}
           ${p.own && known ? `<div class="lb-tags">
               ${icon('tag', 14)}
               ${tagsOf(p).map((t) => `<span class="lb-tag">#${esc(t)}<button type="button" data-untag="${esc(t)}" aria-label="태그 ${esc(t)} 빼기">${icon('x', 12)}</button></span>`).join('')}
@@ -437,14 +446,14 @@ function wishView(body, folders, single, filter = 'all') {
   const cnt = (k) => list.filter((w) => (w.status || 'want') === k).length;
   const seg = (k, label, n) => `<button type="button" data-f="${k}" class="${filter === k ? 'on' : ''}">${label} <span class="muted">${n}</span></button>`;
   body.innerHTML = `
-    <p class="hint">${icon('info', 14)} ${single?.room ? '작업실 참여자가 함께 보는 커미션 위시리스트예요. 합작·단체 커미션을 같이 정리해 보세요.' : single ? '받고 싶은 커미션 링크를 모아두는 위시리스트예요.' : '모든 페어 폴더의 커미션을 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 커미션만 보여요.'} 가격은 항목별로 여러 개 적을 수 있고, 신청한 커미션은 신청일·마감일·작업물까지 함께 관리해요. <b>관리표</b>에서 진행 중인 커미션을 마감 순서로 한눈에 볼 수 있어요.</p>
+    <p class="hint">${icon('info', 14)} ${single?.room ? '작업실 참여자가 함께 보는 커미션 위시리스트예요. 합작·단체 커미션을 같이 정리해 보세요.' : single ? '받고 싶은 커미션 링크를 모아두는 위시리스트예요.' : '모든 캐릭터 폴더의 커미션을 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 커미션만 보여요.'} 가격은 항목별로 여러 개 적을 수 있고, 신청한 커미션은 신청일·마감일·작업물까지 함께 관리해요. <b>관리표</b>에서 진행 중인 커미션을 마감 순서로 한눈에 볼 수 있어요.</p>
     <div class="toolbar-row ph-tools">
       <button class="btn primary" id="w-add">${icon('plus', 16)} 커미션 링크 추가</button>
       ${list.length ? modeSeg(WISH_MODES, wishMode) : ''}
       ${list.length ? `<div class="seg ph-seg">${seg('all', '전체', list.length)}${Object.entries(STATUS).map(([k, s]) => seg(k, s.label, cnt(k))).join('')}</div>` : ''}
     </div>
     ${shown.length ? (wishMode === 'table' ? manageTable(shown, tagOf) : `<div class="wish-grid as-${wishMode}">${shown.map((w) => wishCard(w, tagOf(w))).join('')}</div>`)
-    : emptyState('gift', list.length ? '이 상태의 커미션이 없어요' : '커미션 위시리스트가 비어 있어요', list.length ? '' : `마음에 드는 작가님의 커미션 링크를 모아보세요. 크레페, 포스타입, X(트위터) 등 어떤 링크든 괜찮아요.${single ? '' : ' 담을 때 어느 페어 폴더에 넣을지 고를 수 있어요.'}`)}`;
+    : emptyState('gift', list.length ? '이 상태의 커미션이 없어요' : '커미션 위시리스트가 비어 있어요', list.length ? '' : `마음에 드는 작가님의 커미션 링크를 모아보세요. 크레페, 포스타입, X(트위터) 등 어떤 링크든 괜찮아요.${single ? '' : ' 담을 때 어느 캐릭터 폴더에 넣을지 고를 수 있어요.'}`)}`;
   bindBroken(body);
   const again = (fl = filter) => wishView(body, folders, single, fl);
   body.querySelector('.ph-seg')?.addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) again(b.dataset.f); });
@@ -508,16 +517,16 @@ export function allView(root, q, { key, ic, title, desc, render }) {
       <a class="fsel-c ${cur ? '' : 'on'}" href="#/${key}">${icon('folders', 14)} 모든 폴더</a>
       ${folders.map((f) => `<a class="fsel-c ${cur?.id === f.id ? 'on' : ''}" href="#/${key}?f=${esc(f.id)}" style="--c:${esc(f.data.color || '#ccc')}"><i></i>${esc(f.data.title || '폴더')}</a>`).join('')}
     </div><div id="all-body"></div>`
-    : emptyState('folder-heart', '아직 페어 폴더가 없어요', '사진과 커미션은 페어 폴더에 모아요. 먼저 폴더를 만들어 보세요.', '<a class="btn primary" href="#/folders">페어 폴더로 가기</a>')}`;
+    : emptyState('folder-heart', '아직 캐릭터 폴더가 없어요', '사진과 커미션은 캐릭터 폴더에 모아요. 먼저 폴더를 만들어 보세요.', '<a class="btn primary" href="#/folders">캐릭터 폴더로 가기</a>')}`;
   const body = root.querySelector('#all-body');
   if (!body) return;
   render(body, cur ? [cur] : folders, cur);
 }
 export function renderAllPhotos(root, q) {
-  allView(root, q, { key: 'photos', ic: 'images', title: '사진 모음', desc: '모든 페어 폴더의 사진 자료와 받은 커미션 작업물을 한곳에서 봐요.', render: (b, fs, cur) => photoView(b, fs, cur) });
+  allView(root, q, { key: 'photos', ic: 'images', title: '사진 모음', desc: '모든 캐릭터 폴더의 사진 자료와 받은 커미션 작업물을 한곳에서 봐요.', render: (b, fs, cur) => photoView(b, fs, cur) });
 }
 export function renderAllWishes(root, q) {
-  allView(root, q, { key: 'commissions', ic: 'gift', title: '커미션', desc: '모든 페어 폴더의 커미션 위시리스트와 신청한 커미션을 한곳에서 관리해요.', render: (b, fs, cur) => wishView(b, fs, cur) });
+  allView(root, q, { key: 'commissions', ic: 'gift', title: '커미션', desc: '모든 캐릭터 폴더의 커미션 위시리스트와 신청한 커미션을 한곳에서 관리해요.', render: (b, fs, cur) => wishView(b, fs, cur) });
 }
 
 // 추가·수정 창: 링크 → 미리보기 → 가격표 → 신청 정보(신청일·마감일·받은 날·작업물) → 메모

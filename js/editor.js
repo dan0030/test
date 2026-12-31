@@ -4,6 +4,7 @@ import { saveImage, uploadDomImages } from './images.js';
 import { helpBtn } from './help.js';
 import { attachImageResize } from './imgresize.js';
 import { htmlDialog } from './htmlinput.js';
+import { moveListItem, handleListTab } from './listindent.js';
 import { icon, esc, sanitize, htmlToText, countText, modal, toast, pickFile, debounce, imgAttrs, $ } from './ui.js';
 
 const TEXT_COLORS = ['#222222', '#666666', '#b0b0b0', '#e5484d', '#f76b15', '#d6a100', '#30a46c', '#0090ff', '#3e63dd', '#8e4ec6', '#d6409f', '#ffffff'];
@@ -43,7 +44,7 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
         ${btn('justifyLeft', 'text-align-start', '왼쪽 정렬')}${btn('justifyCenter', 'text-align-center', '가운데 정렬')}${btn('justifyRight', 'text-align-end', '오른쪽 정렬')}${btn('justifyFull', 'text-align-justify', '양쪽 정렬')}
       </div>
       <div class="tb-group">
-        ${btn('insertUnorderedList', 'list', '글머리 목록')}${btn('insertOrderedList', 'list-ordered', '번호 목록')}
+        ${btn('insertUnorderedList', 'list', '글머리 목록')}${btn('insertOrderedList', 'list-ordered', '번호 목록')}${btn('listIn', 'list-indent-increase', '하위 항목으로 (Tab)')}${btn('listOut', 'list-indent-decrease', '상위 항목으로 (Shift+Tab)')}
         ${btn('hr', 'minus', '구분선')}${btn('image', 'image', '이미지 넣기')}${btn('link', 'link', '링크')}
         ${compact ? '' : btn('ruby', 'languages', '윗주(루비) 달기')}
         ${btn('symbol', 'smile', '특수문자·기호')}${btn('html', 'code-xml', 'HTML 넣기')}
@@ -135,6 +136,7 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
 
   // 키보드 단축키
   area.addEventListener('keydown', (e) => {
+    if (handleListTab(e)) { saveSel(true); return; }
     if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '　'); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); onChange?.(sanitize(area.innerHTML)); toast('저장했어요', 'ok'); }
   });
@@ -166,6 +168,7 @@ export function createEditor(host, { html = '', onChange, placeholder = '여기�
     switch (cmd) {
       case 'color': saveSel(); return openColorPopover(b, null, (c) => exec('foreColor', c), { presets: [...TEXT_COLORS, ...HL_COLORS.slice(1)] });
       case 'hilite': saveSel(); return openColorPopover(b, null, (c) => { exec('styleWithCSS', true); exec('hiliteColor', c); exec('styleWithCSS', false); }, { presets: [...HL_COLORS.slice(1), ...TEXT_COLORS], transparent: true });
+      case 'listIn': case 'listOut': restoreSel(); if (moveListItem(cmd === 'listIn' ? 1 : -1)) { saveSel(true); changed(); } return;
       case 'hr': return exec('insertHTML', '<hr><p><br></p>');
       case 'image': {
         saveSel();

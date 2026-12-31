@@ -7,13 +7,14 @@ import { store } from '../store.js';
 import * as Notify from '../notify.js';
 import { icon, esc, emptyState, toast, timeAgo, confirmBox, modal, debounce, TYPES } from '../ui.js';
 import { pageHead } from '../common.js';
-import { richToolsHTML, bindRich, cleanInlineHtml } from '../form.js';
+import { richToolsHTML, bindRich, cleanRichHtml } from '../form.js';
 import { removeRoomFolder } from '../images.js';
 import { renderRoomFolders, renderRoomFolderPage, renderRoomPhotos, renderRoomSsulArchive } from './room-folder.js';
 import { mountRoomDoc, EDITOR_KINDS } from './room-docs.js';
 import { renderRoomWishes } from './room-wishes.js';
 import { dropPostLinks, dropRoomLinks, dropMissingRooms } from './room-link.js';
 import { mountRoomComments } from './room-comments.js';
+import { mountPostHeart } from './room-hearts.js';
 import { rpc, prefetchRoom, rememberRoom, recalledRoom, forgetRoom } from './room-rpc.js';
 import { attachListDrag, dragHandle } from '../listdrag.js';
 import { colorPick, bindColorPick, pickedColor, normHex } from '../colors.js';
@@ -67,7 +68,7 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeri
 const VIS = { public: ['globe', '공개', '참여자 모두 볼 수 있어요'], private: ['eye-off', '비공개', '나와 폴더 관리자만 볼 수 있어요'], password: ['lock', '비밀번호', '비밀번호를 아는 참여자만 볼 수 있어요'] };
 const visChip = (v) => `<span class="chip rv-${v}">${icon(VIS[v][0], 12)} ${VIS[v][1]}</span>`;
 const editChip = (m) => (m === 'members' ? `<span class="chip">${icon('users', 12)} 함께 편집</span>` : '');
-// 글 종류: 페어 폴더처럼 캐릭터·세계관·연성·플롯·썰·메모로 나눠 봄
+// 글 종류: 캐릭터 폴더처럼 캐릭터·세계관·연성·플롯·썰·메모로 나눠 봄
 const KINDS = ['post', 'character', 'world', 'story', 'plot', 'ssul', 'memo'];
 const kindInfo = (k) => (k && k !== 'post' && TYPES[k] ? { icon: TYPES[k].icon, label: TYPES[k].label } : { icon: 'file-text', label: '글' });
 const kindChip = (k, imported) => `${k && k !== 'post' ? `<span class="chip">${icon(kindInfo(k).icon, 12)} ${esc(kindInfo(k).label)}</span>` : ''}${imported ? `<span class="chip" title="개인 작업실에서 복사해 온 글">${icon('download', 12)} 불러옴</span>` : ''}`;
@@ -204,7 +205,7 @@ function roomDialog(r = null) {
 }
 
 // ---------------- 작업실 화면 ----------------
-const TABS = [['folders', 'folder-heart', '페어 폴더'], ['wishes', 'gift', '커미션'], ['photos', 'images', '사진'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
+const TABS = [['folders', 'folder-heart', '캐릭터 폴더'], ['wishes', 'gift', '커미션'], ['photos', 'images', '사진'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
 
 export function renderRoom(root, parts, q) {
   if (!cloud()) { needCloud(root); return null; }
@@ -265,7 +266,7 @@ export function renderRoom(root, parts, q) {
 }
 
 // ----- 폴더 안 글 (보기·편집) -----
-// 글 목록은 폴더 화면(room-folder.js)에서. 글은 모두 작업실 페어 폴더 안에 있음
+// 글 목록은 폴더 화면(room-folder.js)에서. 글은 모두 작업실 캐릭터 폴더 안에 있음
 const backHref = (roomId, p) => (p?.folder_id ? `#/room/${roomId}/f/${p.folder_id}?tab=${p.kind}` : `#/room/${roomId}`);
 
 // 비밀번호 글: 비밀번호를 물어보고 다시 불러옴
@@ -313,9 +314,11 @@ async function renderPostView(root, roomId, postId) {
     <article class="room-doc card">
       <h1>${esc(p.title || '제목 없는 글')}</h1>
       <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)} ${esc(p.updated_by)} 수정</span></p>
-      <div class="room-text">${cleanInlineHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
+      <div class="room-text">${cleanRichHtml(p.html) || '<p class="muted">아직 내용이 없어요.</p>'}</div>
     </article>
+    <div id="pv-heart"></div>
     <div id="pv-comments"></div>`;
+  mountPostHeart(root.querySelector('#pv-heart'), { room: roomId, post: p.id, mine: p.mine, pw: pwMemo.get(p.id) || null });
   mountRoomComments(root.querySelector('#pv-comments'), { post: p.id, pw: pwMemo.get(p.id) || null });
   root.querySelector('#pv-del')?.addEventListener('click', () => deletePost(roomId, p));
 }
@@ -335,7 +338,7 @@ function renderPostEdit(view, roomId, postId) {
     if (!st.p || st.saving || (!st.dirty && !force) || (st.conflict && !force)) return;
     st.saving = true; setState('저장 중…');
     const area = root.querySelector('.rp-area');
-    const html = cleanInlineHtml(area.innerHTML);
+    const html = cleanRichHtml(area.innerHTML);
     const title = root.querySelector('#rp-title').value;
     st.dirty = false;
     try {
@@ -381,9 +384,9 @@ function renderPostEdit(view, roomId, postId) {
       <div class="ssul-form card">
         <input class="input title-in" id="rp-title" value="${esc(p.title || '')}" placeholder="글 제목" maxlength="200">
         <p class="rp-meta">${kindChip(p.kind, p.imported)}${visChip(p.visibility)}${editChip(p.edit_mode)}<span class="muted small">${p.mine ? '내 글' : `${esc(p.author)}의 글 · 함께 편집 중`} · 마지막 수정 ${esc(p.updated_by)} ${timeAgo(p.updated_at)}</span></p>
-        <div class="rich">${richToolsHTML()}<div class="input rich-area rp-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="글 내용" data-ph="내용을 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${cleanInlineHtml(p.html)}</div></div>
+        <div class="rich">${richToolsHTML({ html: true })}<div class="input rich-area rp-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="글 내용" data-ph="내용을 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${cleanRichHtml(p.html)}</div></div>
       </div>`;
-    bindRich(root);
+    bindRich(root, { room: roomId });
     root.querySelector('#rp-set')?.addEventListener('click', async () => { await save(); const ok = await postSettings(st.p); if (ok) load(); });
     root.querySelector('#rp-del')?.addEventListener('click', () => deletePost(roomId, st.p));
     root.querySelector('#rp-save').onclick = () => { st.dirty = true; save({ quiet: false }); };

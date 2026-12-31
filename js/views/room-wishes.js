@@ -1,7 +1,7 @@
 // 공동작업실 '커미션' 탭
 // - 같이 넣을 커미션: 합작·단체로 신청할 커미션을 올리고, 참여자가 '나도 참여'로 손을 듦
-// - 커미션 추천: 좋은 작가님·커미션 링크를 추천하고 좋아요. 마음에 들면 내 페어 폴더 위시리스트에 담기
-// 카드·추가 창은 개인 페어 폴더의 커미션 화면(folder-extras.js)을 그대로 씀
+// - 커미션 추천: 좋은 작가님·커미션 링크를 추천하고 좋아요. 마음에 들면 내 캐릭터 폴더 위시리스트에 담기
+// 카드·추가 창은 개인 캐릭터 폴더의 커미션 화면(folder-extras.js)을 그대로 씀
 import { store, all, update } from '../store.js';
 import { icon, esc, emptyState, toast, confirmBox } from '../ui.js';
 import { saveRoomImage, removeRoomImages, copyToMine } from '../images.js';
@@ -46,7 +46,7 @@ export async function renderRoomWishes(body, room, ctx, filter = 'all') {
     return { head, foot };
   };
   body.innerHTML = `
-    <p class="hint">${icon('info', 14)} 작업실 참여자와 함께 보는 커미션 목록이에요. <b>같이 넣기</b>는 합작·단체로 신청할 커미션을 올리고 참여할 사람을 모아요. <b>추천</b>은 좋은 커미션을 소개하고 좋아요를 눌러요. 마음에 드는 추천은 내 페어 폴더 위시리스트에 담을 수 있어요.</p>
+    <p class="hint">${icon('info', 14)} 작업실 참여자와 함께 보는 커미션 목록이에요. <b>같이 넣기</b>는 합작·단체로 신청할 커미션을 올리고 참여할 사람을 모아요. <b>추천</b>은 좋은 커미션을 소개하고 좋아요를 눌러요. 마음에 드는 추천은 내 캐릭터 폴더 위시리스트에 담을 수 있어요.</p>
     <div class="toolbar-row ph-tools">
       <button class="btn primary" data-add="together">${icon('users', 16)} ${KIND.together.add}</button>
       <button class="btn ghost" data-add="recommend">${icon('sparkles', 16)} ${KIND.recommend.add}</button>
@@ -91,8 +91,8 @@ export async function renderRoomWishes(body, room, ctx, filter = 'all') {
     }
     if (e.target.closest('[data-keep]')) {
       const folders = all('folder');
-      if (!folders.length) { toast('먼저 개인 작업실에 페어 폴더를 만들어 주세요', 'error'); return; }
-      const f = await pickFolder(folders, '어느 페어 폴더 위시리스트에 담을까요?');
+      if (!folders.length) { toast('먼저 개인 작업실에 캐릭터 폴더를 만들어 주세요', 'error'); return; }
+      const f = await pickFolder(folders, '어느 캐릭터 폴더 위시리스트에 담을까요?');
       if (!f) return;
       const { works, ...rest } = w.data; // 받은 작업물은 작업실 사진이라 담지 않음
       // 작업실에 올린 썸네일은 내 사진으로 복사 (작업실에서 나가거나 글이 지워져도 보이게). 못 옮기면 기본 썸네일

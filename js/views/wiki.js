@@ -8,6 +8,7 @@ import { openColorPopover } from '../colors.js';
 import { helpBtn } from '../help.js';
 import { formDialog } from '../form.js';
 import { htmlDialog } from '../htmlinput.js';
+import { moveListItem, handleListTab } from '../listindent.js';
 
 // 각주 내용(꾸밈 HTML)의 글자만 — 비었는지 확인용
 const noteText = (html) => (new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html').body.textContent || '').trim();
@@ -687,7 +688,7 @@ export function renderEdit(root, id) {
       <div class="tb-group">${TB('bold', 'bold', '굵게')}${TB('italic', 'italic', '기울임')}${TB('underline', 'underline', '밑줄')}${TB('strike', 'strikethrough', '취소선')}${TB('sup', 'superscript', '위 첨자')}${TB('sub', 'subscript', '아래 첨자')}</div>
       <div class="tb-group">${TB('color', 'baseline', '글자 색')}${TB('bg', 'highlighter', '글자 배경')}
         <select class="tb-select" data-sel="size" title="글자 크기" aria-label="글자 크기"><option value="">크기</option>${[12, 13, 14, 15, 16, 18, 20, 24, 28, 32].map((n) => `<option value="${n}">${n}px</option>`).join('')}</select></div>
-      <div class="tb-group">${TB('ul', 'list', '글머리 목록')}${TB('ol', 'list-ordered', '번호 목록')}${TB('left', 'text-align-start', '왼쪽 정렬')}${TB('center', 'text-align-center', '가운데 정렬')}${TB('right', 'text-align-end', '오른쪽 정렬')}</div>
+      <div class="tb-group">${TB('ul', 'list', '글머리 목록')}${TB('ol', 'list-ordered', '번호 목록')}${TB('listIn', 'list-indent-increase', '하위 항목으로 (Tab)')}${TB('listOut', 'list-indent-decrease', '상위 항목으로 (Shift+Tab)')}${TB('left', 'text-align-start', '왼쪽 정렬')}${TB('center', 'text-align-center', '가운데 정렬')}${TB('right', 'text-align-end', '오른쪽 정렬')}</div>
       <div class="tb-group">${TB('link', 'link', '링크')}${TB('wikilink', 'book-marked', '문서 링크 [[ ]]')}${TB('image', 'image', '사진')}${TB('table', 'table', '표')}</div>
       <div class="tb-group">${TB('quote', 'quote', '인용구', '인용')}${TB('notice', 'triangle-exclamation-point', '경고·안내 문구', '경고문')}${TB('fn', 'superscript', '각주', '각주')}${TB('spoiler', 'eye-off', '스포일러 가리기', '스포')}${TB('hr', 'minus', '구분선')}${TB('html', 'code-xml', 'HTML 넣기')}</div>
       <div class="tb-group">${TB('clear', 'remove-formatting', '서식 지우기')}</div>
@@ -807,6 +808,7 @@ export function renderEdit(root, id) {
   };
 
   E.attach(elDoc, () => {});
+  elDoc.addEventListener('keydown', (e) => { if (handleListTab(e)) { E.saveSelection(); syncActive(); } });
   // 블록 끌어서 옮기기 (노션처럼). 옮긴 칸의 내용을 다시 읽어 저장
   const detachDrag = attachBlockDrag(elDoc, (h) => { pull(h); renumber(); });
   if (window.NWTables) window.NWTables.init({ root: elDoc, onChange: (h) => { if (h) pull(h); renumber(); }, onToast: (m) => toast(m) });
@@ -829,6 +831,9 @@ export function renderEdit(root, id) {
       case 'undo': case 'redo': if (E.restoreSelection()) { document.execCommand(a); syncActive(); } return;
       case 'bold': case 'italic': case 'underline': case 'strike': case 'sup': case 'sub': case 'ul': case 'ol': case 'left': case 'center': case 'right': case 'clear':
         E.format(a); syncActive(); return;
+      case 'listIn': case 'listOut':
+        if (E.restoreSelection() && moveListItem(a === 'listIn' ? 1 : -1)) { E.saveSelection(); syncActive(); }
+        return;
       case 'color': return openColorPopover(b, null, (c) => { E.color(c); syncActive(); });
       case 'bg': return openColorPopover(b, null, (c) => { E.background(c === 'transparent' ? 'transparent' : c); syncActive(); }, { transparent: true, presets: ['#fff3bf', '#ffd1dc', '#d7f5c9', '#cde9ff', '#e6dcff', '#ffd9b8', '#eeeeee', '#15171a'] });
       case 'link': {
@@ -868,7 +873,7 @@ export function renderEdit(root, id) {
       case 'notice': return noticeDialog();
       case 'fn': {
         const snap = E.snapshot();
-        const v = await formDialog({ title: '각주 넣기', fields: [{ key: 'note', label: '각주 내용', type: 'rich', rows: 3, placeholder: '각주 내용을 쓰고, 글자를 선택해 꾸며보세요' }, { key: 'name', label: '각주 이름 (선택)', placeholder: '같은 이름끼리 하나로 묶여요', hint: '넣은 뒤 각주 번호를 누르면 다시 고칠 수 있어요.' }] });
+        const v = await formDialog({ title: '각주 넣기', fields: [{ key: 'note', label: '각주 내용', type: 'rich', lists: false, rows: 3, placeholder: '각주 내용을 쓰고, 글자를 선택해 꾸며보세요' }, { key: 'name', label: '각주 이름 (선택)', placeholder: '같은 이름끼리 하나로 묶여요', hint: '넣은 뒤 각주 번호를 누르면 다시 고칠 수 있어요.' }] });
         E.restore(snap);
         if (!v || !noteText(v.note)) return;
         E.insertHtml(`<sup data-nw="fn" data-note="${esc(v.note)}"${v.name ? ` data-name="${esc(v.name)}"` : ''}>[*]</sup>&#8203;`); syncActive(); return;
@@ -993,7 +998,7 @@ export function renderEdit(root, id) {
 
   async function editFootnote(el) {
     const snap = E.snapshot();
-    const v = await formDialog({ title: '각주 편집', okText: '적용', danger: '각주 삭제', fields: [{ key: 'note', label: '각주 내용', type: 'rich', rows: 3, value: el.getAttribute('data-note') || '' }, { key: 'name', label: '각주 이름', value: el.getAttribute('data-name') || '' }] });
+    const v = await formDialog({ title: '각주 편집', okText: '적용', danger: '각주 삭제', fields: [{ key: 'note', label: '각주 내용', type: 'rich', lists: false, rows: 3, value: el.getAttribute('data-note') || '' }, { key: 'name', label: '각주 이름', value: el.getAttribute('data-name') || '' }] });
     E.restore(snap);
     if (!v) return;
     const host = el.closest('[contenteditable=true]');
@@ -1182,7 +1187,7 @@ export function renderEdit(root, id) {
     side.innerHTML = `
       <div class="panel"><h4>${icon('shapes', 15)} O-note 분류</h4>
         <div class="row-inline"><select class="input" id="m-cat"><option value="">미분류</option>${cats.map((c) => `<option ${d.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><button class="btn ghost sm" id="m-catm">${icon('settings-2', 14)}<span>관리</span></button></div></div>
-      <div class="panel"><h4>${icon('folder-heart', 15)} 페어 폴더 · 태그</h4>${folderPicker(it)}${tagInput(it)}</div>
+      <div class="panel"><h4>${icon('folder-heart', 15)} 캐릭터 폴더 · 태그</h4>${folderPicker(it)}${tagInput(it)}</div>
       <div class="panel"><h4>${icon('tags', 15)} 위키 분류 표시</h4>
         <p class="muted small">위키 문서 맨 위에 '분류: ○○'로 표시돼요.</p>
         <div class="tags" id="m-wcats">${(model.categories || []).map((c, i) => `<span class="chip">${esc(c)}<button data-wc="${i}" aria-label="삭제">×</button></span>`).join('')}<input class="tag-in" placeholder="분류 + Enter" maxlength="30"></div></div>
