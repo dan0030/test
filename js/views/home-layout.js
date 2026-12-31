@@ -34,6 +34,7 @@ export const QUICK = [
   ['rooms', '#/rooms', 'users', '공동작업실', '친구와 함께 쓰고 마감을 나눠요'],
   ['photos', '#/photos', 'images', '사진 모음', '모든 폴더의 사진 자료'],
   ['commissions', '#/commissions', 'gift', '커미션', '위시리스트 · 신청 · 마감 관리'],
+  ['playlists', '#/playlists', 'music', '플레이리스트', '유튜브 링크로 노래 모아 듣기'],
   ['idea', '#/tools?tab=idea', 'lightbulb', '브레인스토밍', '막힐 때 아이디어 뽑기'],
   ['name', '#/tools?tab=name', 'signature', '이름 짓기', '한국·일본·무협·서양식 이름 후보'],
   ['pomo', '#/tools?tab=pomo', 'timer', '뽀모도로', '25분 집중 타이머'],

@@ -4,8 +4,9 @@
 // 카드·추가 창은 개인 캐릭터 폴더의 커미션 화면(folder-extras.js)을 그대로 씀
 import { store, all, update } from '../store.js';
 import { icon, esc, emptyState, toast, confirmBox } from '../ui.js';
-import { saveRoomImage, removeRoomImages } from '../images.js';
-import { wishCard, wishDialog, pickFolder } from './folder-extras.js';
+import { saveRoomImage, removeRoomImages, copyToMine } from '../images.js';
+import { readMode, writeMode, modeSeg } from '../viewmode.js';
+import { wishCard, wishDialog, pickFolder, bindBroken } from './folder-extras.js';
 import { rpc } from './room-rpc.js';
 
 const sb = () => store.sb;
@@ -13,6 +14,8 @@ const KIND = {
   together: { icon: 'users', label: '같이 넣기', add: '같이 넣을 커미션 올리기' },
   recommend: { icon: 'sparkles', label: '추천', add: '커미션 추천하기' },
 };
+const MODES = ['cards', 'list']; // 보기 방식 (개인 커미션 화면과 같은 모양)
+const MODE_KEY = 'onote-rwish-mode';
 const ORDER = ['want', 'asked', 'done'];
 const errMsg = (e) => {
   const m = e?.message || '';
@@ -47,15 +50,24 @@ export async function renderRoomWishes(body, room, ctx, filter = 'all') {
     <div class="toolbar-row ph-tools">
       <button class="btn primary" data-add="together">${icon('users', 16)} ${KIND.together.add}</button>
       <button class="btn ghost" data-add="recommend">${icon('sparkles', 16)} ${KIND.recommend.add}</button>
+      ${list.length ? modeSeg(MODES, readMode(MODE_KEY, MODES)) : ''}
       ${list.length ? `<div class="seg ph-seg">${seg('all', '전체', list.length)}${seg('together', '같이 넣기', cnt('together'))}${seg('recommend', '추천', cnt('recommend'))}</div>` : ''}
     </div>
-    ${shown.length ? `<div class="wish-grid">${shown.map((w) => {
+    ${shown.length ? `<div class="wish-grid as-${readMode(MODE_KEY, MODES)}">${shown.map((w) => {
     const { head, foot } = extra(w);
     const card = wishCard({ ...w.data, id: w.id }, head);
     const i = card.lastIndexOf('</article>');
     return `${card.slice(0, i)}${foot}</article>`;
   }).join('')}</div>`
     : emptyState('gift', list.length ? '이 종류의 커미션이 없어요' : '아직 올라온 커미션이 없어요', list.length ? '' : '같이 신청할 커미션을 올리거나, 좋아하는 작가님의 커미션을 추천해 보세요.')}`;
+  bindBroken(body);
+  body.querySelector('.wm-mode')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    writeMode(MODE_KEY, b.dataset.m);
+    body.querySelectorAll('.wm-mode button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    const g = body.querySelector('.wish-grid');
+    if (g) MODES.forEach((m) => g.classList.toggle(`as-${m}`, m === b.dataset.m));
+  });
   // 고칠 수 없는 카드는 수정·지우기·상태 버튼을 숨김
   body.querySelectorAll('.wish').forEach((el) => {
     const w = list.find((x) => x.id === el.dataset.id);
@@ -83,6 +95,8 @@ export async function renderRoomWishes(body, room, ctx, filter = 'all') {
       const f = await pickFolder(folders, '어느 캐릭터 폴더 위시리스트에 담을까요?');
       if (!f) return;
       const { works, ...rest } = w.data; // 받은 작업물은 작업실 사진이라 담지 않음
+      // 작업실에 올린 썸네일은 내 사진으로 복사 (작업실에서 나가거나 글이 지워져도 보이게). 못 옮기면 기본 썸네일
+      if (/^rimg:/.test(rest.image || '')) { try { rest.image = await copyToMine(rest.image); } catch { rest.image = ''; } }
       update(f.id, (dd) => ({ ...dd, wishes: [{ ...rest, id: crypto.randomUUID(), status: 'want', appliedAt: '', dueAt: '', doneAt: '', works: [], at: new Date().toISOString() }, ...(dd.wishes || [])] }), { silent: true });
       toast(`'${f.data.title || '폴더'}' 위시리스트에 담았어요`, 'ok');
       return;

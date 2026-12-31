@@ -83,6 +83,16 @@ const HELP = {
         '<b>가격표</b>에 반신·전신처럼 항목별 가격을 여러 개 적을 수 있어요. 신청한 뒤에는 신청한 항목에 체크하면 합계를 계산해줘요.',
         '신청한 커미션은 <b>신청일·마감일·받은 날·작업물</b>을 함께 적어둘 수 있어요. 올린 작업물은 사진 탭에도 모여요. 신청한 커미션의 마감일은 <b>홈 캘린더</b>에도 표시돼요.',
         '<b>관리표</b>로 바꾸면 진행 중인 커미션을 마감이 가까운 순서로 보고, 마감이 지난 것과 신청 금액 합계도 한눈에 볼 수 있어요.',
+        '<b>썸네일</b>은 이미지 주소로 넣거나 직접 올릴 수 있어요. GIF와 움직이는 WebP도 돼요. 비워두거나 이미지가 사라지면 기본 썸네일이 나와요.',
+      ]],
+      ['플레이리스트', [
+        '폴더의 <b>플레이리스트</b> 탭이나 왼쪽 메뉴에서 <b>새 플레이리스트</b>를 만들고 유튜브 영상 링크를 붙여넣어요. 여러 개를 한꺼번에 붙여넣어도 돼요.',
+        '<b>전체 재생</b>을 누르면 화면 오른쪽 아래에 재생창이 떠요. 다른 화면으로 옮겨 글을 써도 노래가 이어지고, 한 곡이 끝나면 다음 곡으로 넘어가요.',
+        '곡 왼쪽 손잡이를 끌어 순서를 바꾸고, 연필 버튼으로 제목과 메모를 고칠 수 있어요.',
+        '올린 사람이 다른 사이트 재생을 막아 둔 영상은 재생되지 않고 다음 곡으로 넘어가요.',
+      ]],
+      ['보기 방식', [
+        '폴더 목록은 <b>카드 · 리스트 · 작게</b>, 커미션은 <b>카드 · 리스트 · 관리표</b>로 바꿔 볼 수 있어요. 고른 방식은 이 기기에 기억돼요.',
       ]],
     ],
   },
@@ -358,7 +368,7 @@ const HELP = {
 export function topicForHash(hash = location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/');
   switch (parts[0]) {
-    case 'folders': case 'folder': case 'photos': case 'commissions': return 'folder';
+    case 'folders': case 'folder': case 'photos': case 'commissions': case 'playlists': return 'folder';
     case 'list': return { character: 'wiki', world: 'wiki', story: 'story', plot: 'plot' }[parts[1]] || 'start';
     case 'w': return parts[2] === 'edit' ? 'wiki-edit' : 'wiki';
     case 's': return 'story';
