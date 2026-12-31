@@ -5,7 +5,7 @@
 // - 불러오기는 언제나 '복사본'. 개인 작업실 원본은 그대로이고, 다른 참여자에게는 불러온 것만 보임
 import { store, all, inFolder } from '../store.js';
 import { icon, esc, modal, toast, TYPES, isRef, htmlToText, debounce, emptyState, folderIcon, timeAgo, confirmBox, bgAttrs } from '../ui.js';
-import { cleanInlineHtml, richOrText } from '../form.js';
+import { cleanInlineHtml, cleanRichHtml, richOrText } from '../form.js';
 import { saveRoomImage, copyToRoom, removeRoomImages } from '../images.js';
 import { newFolderDialog, membersOf, membersHTML } from '../common.js';
 import { renderPhotos } from './folder-extras.js';
@@ -13,6 +13,7 @@ import { renderPhotos } from './folder-extras.js';
 import { EDITOR_KINDS, cleanDocData } from './room-docs.js';
 import { linkImported } from './room-link.js';
 import { rpc } from './room-rpc.js';
+import { loadHearts, heartHTML, bindHearts } from './room-hearts.js';
 import { getViewMode, viewSwitch, bindViewSwitch, mountArchive, roomSource, renderArchiveEditor, exportDialog } from './ssul-archive.js';
 
 const sb = () => store.sb;
@@ -127,7 +128,9 @@ export function renderRoomFolderPage(root, roomId, fid, q) {
     const f = folderObj(roomId, r);
     ctx.f = f;
     let posts = [];
+    const hearts = loadHearts(roomId); // 글 목록과 동시에 받음
     try { posts = await rpc('room_posts', { p_room: roomId, p_folder: fid }); } catch { /* 아래 탭에서 안내 */ }
+    f.room.hearts = await hearts;
     if (!ctx.alive) return;
     const draw = () => {
       const d = f.data;
@@ -242,6 +245,7 @@ async function managersDialog(roomId, r) {
 
 // 캐릭터·세계관·연성·플롯·썰·메모 탭: 폴더 안 작업실 글 목록
 function docTab(body, roomId, f, kind, posts, canEdit, reload) {
+  bindHearts(body, f.room.hearts);
   const t = TYPES[kind];
   const list = posts.filter((p) => p.kind === kind);
   const btns = canEdit ? `<button type="button" class="btn primary" data-add>${icon('plus', 18)} 이 폴더에 ${esc(t.label)} 추가</button>
@@ -255,7 +259,7 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
         <div class="ic-top">${VIS[p.visibility] && p.visibility !== 'public' ? `<span class="type-tag">${icon(VIS[p.visibility][0], 13)} ${VIS[p.visibility][1]}</span>` : ''}${p.imported ? `<span class="type-tag" title="개인 작업실에서 복사해 온 글">${icon('download', 13)} 불러옴</span>` : ''}${p.edit_mode === 'members' && p.can_edit ? `<span class="type-tag">${icon('users', 13)} 함께 편집</span>` : ''}</div>
         <h4>${esc(p.title || '제목 없음')}</h4>
         <p>${esc(unent(p.summary))}</p>
-        <div class="ic-foot"><span class="muted">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)}</span></div>
+        <div class="ic-foot"><span class="muted">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)}</span>${heartHTML(f.room.hearts, 'post', p.id, { mine: p.mine, locked })}</div>
       </div>
     </a>`;
   };
@@ -301,7 +305,7 @@ function memoTab(body, roomId, f, list, canEdit, reload) {
     // 빠른 메모는 첫 줄이 제목이라 본문 앞부분과 겹치면 한 번만 보여 줌
     const rest = title && sum.startsWith(title) ? sum.slice(title.length).trim() : sum;
     return `<a class="memo room-memo" style="background:${memoColor(p.id)}" href="#/room/${esc(roomId)}/p/${esc(p.id)}">
-      <div class="memo-top">${locked ? icon('lock', 14) : VIS[p.visibility] && p.visibility !== 'public' ? icon(VIS[p.visibility][0], 14) : ''}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)}</span></div>
+      <div class="memo-top">${locked ? icon('lock', 14) : VIS[p.visibility] && p.visibility !== 'public' ? icon(VIS[p.visibility][0], 14) : ''}<span class="muted small">${esc(p.author)}${p.mine ? ' (나)' : ''} · ${timeAgo(p.updated_at)}</span>${heartHTML(f.room.hearts, 'post', p.id, { mine: p.mine, locked })}</div>
       <div class="memo-text">${title ? `${esc(title)}${rest ? '<br>' : ''}` : ''}${esc(rest).replace(/\n/g, '<br>')}${!title && !rest ? '<span class="muted">빈 메모</span>' : ''}</div>
     </a>`;
   };
@@ -413,7 +417,7 @@ export function itemToRoomPost(it) {
   else if (it.type === 'plot') html = plotToRich(d);
   else if (it.type === 'ssul') html = ssulToRich(d);
   else if (it.type === 'memo') html = esc(d.text || '').replace(/\n/g, '<br>');
-  html = cleanInlineHtml(html);
+  html = it.type === 'ssul' ? cleanRichHtml(html) : cleanInlineHtml(html); // 썰은 HTML 로 쓴 모양(표·상자·사진) 그대로
   let title = d.title || '';
   if (!title && (it.type === 'character' || it.type === 'world') && d.nw && window.NWR) title = window.NWR.plainText(d.nw.title || '');
   if (!title && it.type === 'memo') title = (d.text || '').split('\n')[0].slice(0, 40);
@@ -450,6 +454,7 @@ async function importItems(roomId, folderId, items, { vis, link }, memo) {
         if (link && res?.id) await linkImported(it, roomId, roomName, res.id, data, memo);
       } else {
         const p = itemToRoomPost(it);
+        for (const ref of new Set(p.html.match(/oimg:[\w-]+\/[\w.-]+/g) || [])) p.html = p.html.split(ref).join(await copyRefs(roomId, ref, memo));
         await rpc('room_post_import', { p_folder: folderId, p_kind: p.kind, p_title: p.title, p_html: p.html, p_chars: textLen(p.html), p_visibility: vis, p_data: null });
       }
       made++;
@@ -571,7 +576,9 @@ export async function importFolderDialog(roomId) {
 export async function renderRoomPhotos(body, room, ctx) {
   body.innerHTML = '<p class="muted">불러오는 중…</p>';
   let r;
+  const hearts = loadHearts(room.id); // 사진 목록과 동시에 받음
   try { r = await rpc('room_photos_get', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '사진을 불러오지 못했어요', errMsg(e)); return; }
+  const H = await hearts;
   if (!ctx.alive) return;
   const f = { id: room.id, type: 'folder', data: { title: room.name, color: room.color, photos: r.photos || [] } };
   let sent = roomRefs(f.data.photos);
@@ -590,6 +597,8 @@ export async function renderRoomPhotos(body, room, ctx) {
   let dirty = false;
   f.room = {
     id: room.id,
+    me: room.me, // 새로 올리는 사진에 올린 사람(by)으로 적음
+    hearts: H,
     href: (tab) => `#/room/${room.id}?tab=${tab}`,
     update(patch, { silent = false } = {}) {
       const before = JSON.stringify(f.data.photos || []);

@@ -304,7 +304,7 @@ export async function usage() {
 export { esc };
 
 // 에디터에 붙여넣거나 끌어다 놓은 이미지(data URL)를 그 자리에서 저장소로 옮김
-export async function uploadDomImages(root) {
+export async function uploadDomImages(root, room = store.imgRoom) {
   if (!cloud()) return 0;
   let n = 0;
   for (const img of root.querySelectorAll('img[src^="data:image"]')) {
@@ -312,7 +312,7 @@ export async function uploadDomImages(root) {
     try {
       const blob = await fromDataURL(img.getAttribute('src'));
       if (blob.size < 1024) continue;
-      const ref = store.imgRoom ? await saveRoomImage(store.imgRoom, blob) : await upload(await encode(blob, 'content'));
+      const ref = room ? await saveRoomImage(room, blob) : await upload(await encode(blob, 'content'));
       img.setAttribute('data-src', ref);
       img.src = mem.get(ref);
       n++;

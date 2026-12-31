@@ -6,7 +6,7 @@ import { icon, esc, emptyState, toast, confirmBox, timeAgo, debounce } from '../
 import { pageHead, folderPicker, bindFolderPicker, bookmarkBtn, bindBookmark, tagInput, bindTags, deleteItem, folderFilter } from '../common.js';
 import { startCount, trackText } from '../stats.js';
 import { shareButton, bindShareButton } from '../share.js';
-import { richToolsHTML, bindRich, richOrText, cleanInlineHtml } from '../form.js';
+import { richToolsHTML, bindRich, richOrText, cleanRichHtml } from '../form.js';
 import { getViewMode, setViewMode, viewSwitch, bindViewSwitch, mountArchive, personalSource, exportDialog } from './ssul-archive.js';
 
 const tid = () => crypto.randomUUID().slice(0, 8);
@@ -157,7 +157,7 @@ export function renderEdit(view, id) {
         <button type="button" class="icon-btn sm danger" data-del title="토글 삭제" aria-label="토글 삭제">${icon('trash', 15)}</button>
       </div>
       <div class="rich se-rich" ${t.open === false ? 'hidden' : ''}>
-        ${richToolsHTML()}
+        ${richToolsHTML({ html: true })}
         <div class="input rich-area se-b" contenteditable="true" role="textbox" aria-multiline="true" aria-label="썰 내용" data-ph="썰 내용을 붙여넣거나 적어요. 글자를 골라 위 버튼으로 꾸밀 수 있어요.">${bodyHtml(t)}</div>
       </div>
     </div>`;
@@ -199,7 +199,7 @@ export function renderEdit(view, id) {
     } else if (e.target.classList.contains('se-b')) {
       const area = e.target;
       const text = area.innerText.replace(/\n{3,}/g, '\n\n').trim();
-      const html = text ? cleanInlineHtml(area.innerHTML) : '';
+      const html = cleanRichHtml(area.innerHTML);
       setToggles((ts) => ts.map((t) => (t.id === c.dataset.t ? { ...t, body: text, html } : t)));
     } else return;
     track();
@@ -229,7 +229,7 @@ export function renderEdit(view, id) {
     if (e.target.closest('[data-down]') && idx < toggles().length - 1) { setToggles((ts) => { [ts[idx + 1], ts[idx]] = [ts[idx], ts[idx + 1]]; return ts; }); draw(); return; }
     if (e.target.closest('[data-del]')) {
       const t = toggles()[idx];
-      if ((t.title || t.body) && !(await confirmBox('이 토글을 지울까요?', '삭제', true))) return;
+      if ((t.title || t.body || t.html) && !(await confirmBox('이 토글을 지울까요?', '삭제', true))) return;
       setToggles((ts) => ts.filter((x) => x.id !== t.id)); draw();
     }
   });

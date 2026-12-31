@@ -1,6 +1,7 @@
 // 입력 폼 대화상자 (위키 편집기의 사진·인용구·각주 등)
-import { modal, esc, icon, toast, pickFile } from './ui.js';
-import { saveImage } from './images.js';
+import { modal, esc, icon, toast, pickFile, sanitize } from './ui.js';
+import { saveImage, uploadDomImages } from './images.js';
+import { htmlDialog, tidyHtml } from './htmlinput.js';
 import { moveListItem, handleListTab, inList } from './listindent.js';
 import { openColorPopover, normHex } from './colors.js';
 
@@ -72,10 +73,53 @@ export function cleanInlineHtml(html, { lists = true } = {}) {
   return out.innerHTML.trim();
 }
 
+// ---------- HTML 로 직접 쓴 본문 (썰 · 공동작업실 글) ----------
+// 글자 꾸밈만 있는 글은 cleanInlineHtml, 문단·표·상자·사진 같은 블록이 있으면 연성 에디터와 같은 규칙(sanitize)으로 거름
+const BLOCK_HTML = /<(p|div|h[1-6]|ul|ol|li|dl|dt|dd|table|blockquote|pre|hr|img|figure|details|center|ruby)\b/i;
+export const isBlockHtml = (html) => BLOCK_HTML.test(html || '');
+export function cleanRichHtml(html) {
+  const src = String(html || '');
+  if (!isBlockHtml(src)) return cleanInlineHtml(src);
+  const t = document.createElement('template');
+  t.innerHTML = tidyHtml(sanitize(src));
+  t.content.querySelectorAll('a[href]').forEach((a) => {
+    if (/^https?:/i.test(a.getAttribute('href'))) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener noreferrer'); }
+  });
+  const blank = (n) => n && (n.nodeName === 'BR' || (n.nodeType === 3 && !n.nodeValue.trim()));
+  while (blank(t.content.lastChild)) t.content.lastChild.remove();
+  while (blank(t.content.firstChild)) t.content.firstChild.remove();
+  // 편집하다 글자를 다 지워 껍데기만 남았으면 빈 글로 봄
+  if (!t.content.textContent.trim() && !t.content.querySelector('img,hr,table')) return '';
+  return t.innerHTML;
+}
+
+// 커서 자리에 블록 HTML 넣기: 글자 꾸밈(b·span 등) 안이면 그 바로 뒤에 넣어 상자가 쪼개지지 않게 함
+const HOLDER = /^(DIV|LI|TD|TH|BLOCKQUOTE|DETAILS|FIGURE|CENTER|DD)$/;
+function insertBlockHtml(area, range, html) {
+  const t = document.createElement('template'); t.innerHTML = html;
+  const last = t.content.lastChild;
+  const rg = range && area.contains(range.startContainer) ? range.cloneRange() : null;
+  if (!rg) area.appendChild(t.content);
+  else {
+    rg.deleteContents();
+    let node = rg.startContainer;
+    const holder = (n) => n === area || HOLDER.test(n.nodeName);
+    if (!holder(node) && !(node.nodeType === 3 && holder(node.parentNode))) {
+      while (!holder(node.parentNode)) node = node.parentNode;
+      rg.setStartAfter(node); rg.collapse(true);
+    }
+    rg.insertNode(t.content);
+  }
+  const s = window.getSelection(); const after = document.createRange();
+  after.setStartAfter(last); after.collapse(true);
+  s.removeAllRanges(); s.addRange(after);
+}
+
 const RB = (cmd, ic, label) => `<button type="button" class="tb" data-rc="${cmd}" title="${label}" aria-label="${label}">${icon(ic, 16)}</button>`;
 
 // 글자 꾸밈 도구 줄 + 링크 입력 줄 (.rich 상자 안, .rich-area 위에 넣기)
-export function richToolsHTML({ lists = true } = {}) {
+// html: true 면 'HTML' 버튼도 보여줌 (본문을 cleanRichHtml 로 저장하는 편집기에서만)
+export function richToolsHTML({ html = false, lists = true } = {}) {
   return `<div class="rich-bar" role="toolbar" aria-label="글자 꾸밈">
           ${RB('bold', 'bold', '굵게')}${RB('italic', 'italic', '기울임')}${RB('underline', 'underline', '밑줄')}${RB('strikeThrough', 'strikethrough', '취소선')}
           ${RB('superscript', 'superscript', '위 첨자')}${RB('subscript', 'subscript', '아래 첨자')}
@@ -83,15 +127,16 @@ export function richToolsHTML({ lists = true } = {}) {
           <select class="tb-select" data-rsize title="글자 크기" aria-label="글자 크기">${RICH_SIZES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
           ${lists ? `${RB('insertUnorderedList', 'list', '글머리 목록')}${RB('insertOrderedList', 'list-ordered', '번호 목록')}${RB('listIn', 'list-indent-increase', '하위 항목으로 (Tab)')}${RB('listOut', 'list-indent-decrease', '상위 항목으로 (Shift+Tab)')}` : ''}
           ${RB('link', 'link', '링크')}${RB('clear', 'remove-formatting', '꾸밈 지우기')}
+          ${html ? `<button type="button" class="tb tb-html" data-rc="html" title="HTML 코드로 쓰기" aria-label="HTML 코드로 쓰기">${icon('code-xml', 16)}<span>HTML</span></button>` : ''}
         </div>
         <div class="rich-link" hidden><input class="input" type="url" placeholder="https:// 링크 주소 (글자를 먼저 선택하면 그 글자에 걸려요)"><button type="button" class="btn primary sm">넣기</button></div>`;
 }
 
 // 본문 보여주기: 꾸민 글(html)이 있으면 정리해서, 없으면 예전 일반 글자(text)를 줄바꿈만 살려서
-export const richOrText = (html, text) => (html != null ? cleanInlineHtml(html) : esc(text || '').replace(/\r?\n/g, '<br>'));
+export const richOrText = (html, text) => (html != null ? cleanRichHtml(html) : esc(text || '').replace(/\r?\n/g, '<br>'));
 
-// .rich 상자들에 꾸밈 기능 연결 (이미 연결된 상자는 건너뜀)
-export function bindRich(w) {
+// .rich 상자들에 꾸밈 기능 연결 (이미 연결된 상자는 건너뜀). room: 공동작업실 글이면 HTML 속 사진을 그 작업실 공간에 올림
+export function bindRich(w, { room = '' } = {}) {
   w.querySelectorAll('.rich').forEach((box) => {
     if (box.dataset.rb) return;
     box.dataset.rb = '1';
@@ -112,7 +157,18 @@ export function bindRich(w) {
       try { document.execCommand('styleWithCSS', false, false); } catch { /* noop */ }
       save(true); sync();
     };
-    const sync = () => area.classList.toggle('is-empty', !area.textContent.trim());
+    const sync = () => area.classList.toggle('is-empty', !area.textContent.trim() && !area.querySelector('img,hr,table'));
+    // 표·상자로 끝나면 그 아래에 이어 쓸 수 있게 빈 줄을 하나 둠 (저장할 때는 빠짐)
+    const tail = () => { const l = area.lastChild; if (l && l.nodeType === 1 && isBlockHtml(l.outerHTML)) area.appendChild(document.createElement('br')); };
+    const changed = () => { sync(); area.dispatchEvent(new Event('input', { bubbles: true })); };
+    const openHtml = async () => {
+      const at = saved && area.contains(saved.startContainer) ? saved.cloneRange() : null;
+      const r = await htmlDialog({ clean: cleanRichHtml, current: cleanRichHtml(area.innerHTML), whole: '이 칸 전체를', previewClass: 'ssul-body' });
+      if (!r || !area.isConnected) return;
+      if (r.mode === 'replace') { area.innerHTML = r.html; saved = null; } else { insertBlockHtml(area, at, r.html); save(true); }
+      tail(); changed();
+      if (/<img[^>]+src="data:image/.test(r.html)) uploadDomImages(area, room || undefined).then((n) => { if (n && area.isConnected) changed(); });
+    };
     // 범위를 넓힌 선택만 담음 (커서 이동은 keyup·mouseup·touchend 로)
     const onSel = () => { if (!box.isConnected) { document.removeEventListener('selectionchange', onSel); return; } if (document.activeElement === area && !window.getSelection().isCollapsed) save(); };
     area.addEventListener('keyup', () => save());
@@ -151,6 +207,7 @@ export function bindRich(w) {
         return;
       }
       if (c === 'listIn' || c === 'listOut') { restore(); if (moveListItem(c === 'listIn' ? 1 : -1)) { save(true); sync(); } return; }
+      if (c === 'html') return openHtml();
       if (c === 'clear') { exec('removeFormat'); exec('unlink'); return; }
       exec(c);
     });
@@ -177,7 +234,7 @@ export function bindRich(w) {
     };
     lrow.querySelector('button').addEventListener('click', applyLink);
     lrow.querySelector('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyLink(); } });
-    sync();
+    tail(); sync();
   });
 }
 
