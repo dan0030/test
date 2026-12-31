@@ -52,6 +52,7 @@ export function sanitize(html) {
 export function htmlToText(html) {
   const d = document.createElement('div');
   d.innerHTML = sanitize(html || '').replace(/<\/(p|div|h\d|li|blockquote)>/gi, '$&\n').replace(/<br\s*\/?>/gi, '\n');
+  d.querySelectorAll('li > ul, li > ol').forEach((l) => l.before('\n')); // 하위 목록은 윗 항목과 다른 줄로
   return d.textContent || '';
 }
 

@@ -408,8 +408,17 @@
       switch (tag) {
         case 'P':          defaults(el, S.p); break;
         case 'DIV':        defaults(el, 'margin:0;line-height:inherit;'); break;
-        case 'UL':         defaults(el, S.ul); break;
-        case 'OL':         defaults(el, S.ol); break;
+        case 'UL':
+        case 'OL': {
+          var listCss = tag === 'UL' ? S.ul : S.ol;
+          /* 하위 목록은 위아래 여백 없이 붙인다. 최상위였다가 들어온 목록에 남은 기본 여백도 걷어낸다 */
+          if (el.parentElement && el.parentElement.closest('ul,ol')) {
+            listCss = listCss.replace(/^margin:[^;]*;/, 'margin:0;');
+            if (el.style.margin === '0.4em 0px 1em') el.style.removeProperty('margin');
+          } else if (el.style.margin === '0px') el.style.removeProperty('margin');
+          defaults(el, listCss);
+          break;
+        }
         case 'LI':         defaults(el, S.li); break;
         case 'HR':         set(el, S.hr); break;
         case 'CODE':       set(el, S.code); break;

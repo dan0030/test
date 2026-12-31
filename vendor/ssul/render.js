@@ -186,6 +186,12 @@
       S + ' .ss-muted{color:var(--ss-muted)}',
       S + ' hr{border:0;border-top:1px solid var(--ss-line);margin:1.6em 0;height:0;background:none}',
       S + ' blockquote{margin:0 0 1.15em;padding:.2em 0 .2em 1em;border-left:3px solid var(--ss-line);color:var(--ss-muted);font-style:normal;background:none;quotes:none}',
+      S + ' .ss-rich ul,' + S + ' .ss-rich ol{margin:0 0 1.15em;padding:0 0 0 1.6em;list-style:disc outside}',
+      S + ' .ss-rich ol{list-style-type:decimal}',
+      S + ' .ss-rich li{display:list-item;margin:.15em 0;padding:0;list-style:inherit;font-size:inherit;line-height:inherit;color:inherit}',
+      S + ' .ss-rich :is(ul,ol) :is(ul,ol){margin:0}',
+      S + ' .ss-rich :is(ul,ol) ul{list-style-type:circle}',
+      S + ' .ss-rich :is(ul,ol) :is(ul,ol) ul{list-style-type:square}',
       S + ' blockquote::before,' + S + ' blockquote::after{content:none}',
       S + ' button{-webkit-appearance:none;appearance:none}',
 
@@ -425,7 +431,7 @@
     function low(s) { return String(s || '').toLowerCase(); }
     function flat(html) {
       var d = document.createElement('div');
-      d.innerHTML = String(html).replace(/<br\s*\/?>|<\/(p|blockquote|div|li)>|<hr\s*\/?>/gi, ' ');
+      d.innerHTML = String(html).replace(/<br\s*\/?>|<\/(p|blockquote|div|li)>|<[uo]l>|<hr\s*\/?>/gi, ' ');
       return (d.textContent || '').replace(/\s+/g, ' ');
     }
 

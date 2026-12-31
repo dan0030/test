@@ -167,7 +167,7 @@ const FRAME_CSS = `html{color-scheme:light}body{margin:0;padding:22px clamp(14px
   .o-story hr{border:0;border-top:1px solid #eee;margin:2.2em auto;width:40%}.o-sum{color:#777}
   .o-meta{color:#777;font-size:.9em}.o-tag{background:#f1eefc;color:#5b47d8;border-radius:99px;padding:1px 8px;margin-right:2px}
   .o-ssul details{border:1px solid #e6e3ef;border-radius:12px;margin:10px 0;overflow:hidden}
-  .o-ssul summary{cursor:pointer;padding:12px 16px;font-weight:700;background:#faf9fd}.o-ssul .o-body{padding:14px 16px}`;
+  .o-ssul summary{cursor:pointer;padding:12px 16px;font-weight:700;background:#faf9fd}.o-ssul .o-body{padding:14px 16px}.o-body :is(ul,ol){margin:.3em 0 .8em;padding-left:1.6em}.o-body :is(ul,ol) :is(ul,ol){margin:0}`;
 
 export async function renderViewer(root, id, client) {
   root.innerHTML = `<div class="viewer-wrap"><div class="center-box"><div class="spinner"></div></div></div>`;

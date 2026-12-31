@@ -51,14 +51,25 @@ function memo(fn) {
   };
 }
 const clean = memo(cleanInlineHtml);
-// 정리된 꾸민 글(cleanInlineHtml 결과: 글자 꾸밈 태그와 <br>만 있음) → 글자만. DOMPurify를 다시 돌리지 않아 빠름
+// 정리된 꾸민 글(cleanInlineHtml 결과: 글자 꾸밈 태그·<br>·목록만 있음) → 글자만. DOMPurify를 다시 돌리지 않아 빠름
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-const cleanText = memo((h) => h.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m, k) => ENT[k]));
+const cleanText = memo((h) => h.replace(/<br\s*\/?>|<\/li>|<[uo]l>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m, k) => ENT[k]));
 const fileBase = (s) => (s || 'ssul-archive').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'ssul-archive';
 
 // O-note 꾸민 글(줄바꿈 = <br>) → 아카이브 문단 (빈 줄 = 문단 나눔)
 function paras(html) {
-  return String(html || '').split(/(?:<br\s*\/?>\s*){2,}/i).map((s) => s.trim()).filter(Boolean).map((s) => `<p>${s}</p>`).join('');
+  const h = String(html || '');
+  if (!/<[uo]l\b/i.test(h)) return textParas(h);
+  // 목록은 <p> 안에 들어갈 수 없으므로 문단과 나란히 둠
+  const t = document.createElement('template'); t.innerHTML = h;
+  let out = ''; let buf = document.createElement('div');
+  const flush = () => { out += textParas(buf.innerHTML.replace(/^(?:<br>\s*)+|(?:<br>\s*)+$/g, '')); buf = document.createElement('div'); };
+  [...t.content.childNodes].forEach((n) => { if (/^(UL|OL)$/.test(n.nodeName)) { flush(); out += n.outerHTML; } else buf.appendChild(n); });
+  flush();
+  return out;
+}
+function textParas(html) {
+  return html.split(/(?:<br\s*\/?>\s*){2,}/i).map((s) => s.trim()).filter(Boolean).map((s) => `<p>${s}</p>`).join('');
 }
 // 아카이브 간단 서식(**굵게** 등) → O-note 꾸민 글 (예전 아카이브 백업·여러 개 붙여넣기)
 export function markupToHtml(text) {
