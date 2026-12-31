@@ -68,7 +68,7 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: 'numeri
 const VIS = { public: ['globe', '공개', '참여자 모두 볼 수 있어요'], private: ['eye-off', '비공개', '나와 폴더 관리자만 볼 수 있어요'], password: ['lock', '비밀번호', '비밀번호를 아는 참여자만 볼 수 있어요'] };
 const visChip = (v) => `<span class="chip rv-${v}">${icon(VIS[v][0], 12)} ${VIS[v][1]}</span>`;
 const editChip = (m) => (m === 'members' ? `<span class="chip">${icon('users', 12)} 함께 편집</span>` : '');
-// 글 종류: 페어 폴더처럼 캐릭터·세계관·연성·플롯·썰·메모로 나눠 봄
+// 글 종류: 캐릭터 폴더처럼 캐릭터·세계관·연성·플롯·썰·메모로 나눠 봄
 const KINDS = ['post', 'character', 'world', 'story', 'plot', 'ssul', 'memo'];
 const kindInfo = (k) => (k && k !== 'post' && TYPES[k] ? { icon: TYPES[k].icon, label: TYPES[k].label } : { icon: 'file-text', label: '글' });
 const kindChip = (k, imported) => `${k && k !== 'post' ? `<span class="chip">${icon(kindInfo(k).icon, 12)} ${esc(kindInfo(k).label)}</span>` : ''}${imported ? `<span class="chip" title="개인 작업실에서 복사해 온 글">${icon('download', 12)} 불러옴</span>` : ''}`;
@@ -205,7 +205,7 @@ function roomDialog(r = null) {
 }
 
 // ---------------- 작업실 화면 ----------------
-const TABS = [['folders', 'folder-heart', '페어 폴더'], ['wishes', 'gift', '커미션'], ['photos', 'images', '사진'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
+const TABS = [['folders', 'folder-heart', '캐릭터 폴더'], ['wishes', 'gift', '커미션'], ['photos', 'images', '사진'], ['deadline', 'calendar-clock', '마감 트래커'], ['todo', 'list-checks', '매일 투두'], ['chat', 'message-circle', '채팅'], ['members', 'users', '참여자']];
 
 export function renderRoom(root, parts, q) {
   if (!cloud()) { needCloud(root); return null; }
@@ -266,7 +266,7 @@ export function renderRoom(root, parts, q) {
 }
 
 // ----- 폴더 안 글 (보기·편집) -----
-// 글 목록은 폴더 화면(room-folder.js)에서. 글은 모두 작업실 페어 폴더 안에 있음
+// 글 목록은 폴더 화면(room-folder.js)에서. 글은 모두 작업실 캐릭터 폴더 안에 있음
 const backHref = (roomId, p) => (p?.folder_id ? `#/room/${roomId}/f/${p.folder_id}?tab=${p.kind}` : `#/room/${roomId}`);
 
 // 비밀번호 글: 비밀번호를 물어보고 다시 불러옴

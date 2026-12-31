@@ -455,7 +455,7 @@ async function signOut() {
 // 좌측 메뉴: 상위 카테고리 4개. kids가 있는 카테고리는 폴더처럼 접고 펼 수 있음
 const NAV = [
   { h: '#/', ic: 'house', n: '홈', d: '오늘의 기록과 바로가기' },
-  { key: 'pair', h: '#/folders', ic: 'folder-heart', n: '페어 폴더', d: '페어별 자료 모음', kids: [
+  { key: 'pair', h: '#/folders', ic: 'folder-heart', n: '캐릭터 폴더', d: '캐릭터·세계관별 자료 모음', kids: [
     ['#/list/character', 'contact', '캐릭터', '위키형 프로필'],
     ['#/list/world', 'globe', '세계관', '설정 문서'],
     ['#/list/story', 'book-open', '연성', '글쓰기 · E북 보기'],
@@ -587,7 +587,7 @@ function mount() {
     }
     if (kind === 'trpg') {
       const q = store.trpgErr === 'quota';
-      modal({ title: q ? 'TRPG 공간이 가득 찼어요' : 'TRPG 이용 기간이 끝났어요', body: `<p>${q ? 'TRPG 전용 기록 공간(20MB)을 다 써서, 방금 쓴 TRPG 자료가 서버에 저장되지 않았어요. 필요 없는 로그나 자료를 지우면 다시 저장할 수 있어요.' : 'TRPG 이용권이 끝나 방금 쓴 TRPG 자료가 서버에 저장되지 않았어요. 코드를 다시 등록하면 자동으로 저장돼요.'}</p><p class="muted small">다른 기록(페어 폴더·메모 등)은 평소처럼 저장되고 있어요. 이 창을 닫기 전에 저장되지 않은 내용은 이 기기에만 남아 있어요.</p>`, actions: [{ label: q ? 'TRPG 탭으로' : '코드 등록하기', cls: 'primary', value: () => { location.hash = q ? '#/trpg' : '#/settings'; return true; } }] });
+      modal({ title: q ? 'TRPG 공간이 가득 찼어요' : 'TRPG 이용 기간이 끝났어요', body: `<p>${q ? 'TRPG 전용 기록 공간(20MB)을 다 써서, 방금 쓴 TRPG 자료가 서버에 저장되지 않았어요. 필요 없는 로그나 자료를 지우면 다시 저장할 수 있어요.' : 'TRPG 이용권이 끝나 방금 쓴 TRPG 자료가 서버에 저장되지 않았어요. 코드를 다시 등록하면 자동으로 저장돼요.'}</p><p class="muted small">다른 기록(캐릭터 폴더·메모 등)은 평소처럼 저장되고 있어요. 이 창을 닫기 전에 저장되지 않은 내용은 이 기기에만 남아 있어요.</p>`, actions: [{ label: q ? 'TRPG 탭으로' : '코드 등록하기', cls: 'primary', value: () => { location.hash = q ? '#/trpg' : '#/settings'; return true; } }] });
     }
     if (kind === 'remote') {
       syncLook();
@@ -627,7 +627,7 @@ async function newMenu() {
     ['plot', 'git-commit-vertical', '플롯·타임라인', '사건 카드와 시간축 점검'],
     ['memo', 'sticky-note', '메모', '짧은 아이디어 메모'],
     ['ssul', 'scroll-text', '썰 백업', '토글로 정리하는 썰 문서'],
-    ['folder', 'folder-heart', '페어 폴더', 'CP·작품별 묶음'],
+    ['folder', 'folder-heart', '캐릭터 폴더', '캐릭터·세계관별 묶음'],
   ];
   const t = await modal({
     title: '무엇을 만들까요?',

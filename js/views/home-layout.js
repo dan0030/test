@@ -11,7 +11,7 @@ export const BLOCKS = [
   ['widgets', 'layout-dashboard', '내 작업 현황', '할 일 · 디데이 · 캘린더 · 프로젝트 트래커'],
   ['quick', 'zap', '바로 시작하기', '자주 쓰는 기능 바로가기'],
   ['rooms', 'users', '내 공동작업실', '참여 중인 작업실과 안 읽은 채팅'],
-  ['folders', 'folder-heart', '페어 폴더', '내 폴더 바로가기'],
+  ['folders', 'folder-heart', '캐릭터 폴더', '내 폴더 바로가기'],
   ['pinned', 'pin', '고정한 메모', '메모에서 상단 고정한 것'],
   ['recent', 'rotate-ccw-clock', '최근 기록', '최근에 고친 문서 6개'],
 ];
@@ -24,7 +24,7 @@ export const WIDGETS = [
 ];
 // 바로 시작하기에 놓을 수 있는 바로가기
 export const QUICK = [
-  ['folders', '#/folders', 'folder-heart', '페어 폴더', 'CP·작품별로 자료를 묶어요'],
+  ['folders', '#/folders', 'folder-heart', '캐릭터 폴더', '캐릭터·세계관별로 자료를 묶어요'],
   ['character', '#/new/character', 'contact', '캐릭터 프로필', '위키처럼 설정을 정리해요'],
   ['world', '#/new/world', 'globe', '세계관 문서', '장소·세력·용어를 기록해요'],
   ['story', '#/new/story', 'feather', '연성 쓰기', '회차별로 글을 써요'],

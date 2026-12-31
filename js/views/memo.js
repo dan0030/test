@@ -37,7 +37,7 @@ export async function openMemo(id) {
   });
 }
 
-// 메모 보드: 빠른 입력 + 포스트잇 목록 (메모 화면과 페어 폴더의 메모 탭이 똑같이 사용)
+// 메모 보드: 빠른 입력 + 포스트잇 목록 (메모 화면과 캐릭터 폴더의 메모 탭이 똑같이 사용)
 export function memoBoard(box, { folderId = null, search = '', filterHTML = '' } = {}) {
   const draw = () => {
     let items = all('memo');
