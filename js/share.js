@@ -167,7 +167,67 @@ const FRAME_CSS = `html{color-scheme:light}body{margin:0;padding:22px clamp(14px
   .o-story hr{border:0;border-top:1px solid #eee;margin:2.2em auto;width:40%}.o-sum{color:#777}
   .o-meta{color:#777;font-size:.9em}.o-tag{background:#f1eefc;color:#5b47d8;border-radius:99px;padding:1px 8px;margin-right:2px}
   .o-ssul details{border:1px solid #e6e3ef;border-radius:12px;margin:10px 0;overflow:hidden}
-  .o-ssul summary{cursor:pointer;padding:12px 16px;font-weight:700;background:#faf9fd}.o-ssul .o-body{padding:14px 16px}`;
+  .o-ssul summary{cursor:pointer;padding:12px 16px;font-weight:700;background:#faf9fd}.o-ssul .o-body{padding:14px 16px}
+  @media (max-width:640px){body .nw-doc .nw-fnpop{position:absolute!important;left:0!important;right:0!important;top:100%!important;bottom:auto!important;margin:4px 0 0!important;box-shadow:0 6px 20px rgba(16,20,24,.18)}}`;
+
+// 문서 안 링크(#…)를 틀 자신의 주소(about:srcdoc#…)로 바꿈.
+// 그대로 두면 브라우저가 '사이트 주소#…'로 해석해, 틀 안에 문서 대신 빈 사이트 화면이 열림.
+function localizeAnchors(html) {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  doc.querySelectorAll('a[href^="#"]').forEach((a) => a.setAttribute('href', `about:srcdoc${a.getAttribute('href')}`));
+  return doc.body.innerHTML;
+}
+
+// 각주 말풍선·문서 안 이동. 틀 안에서는 스크립트가 돌지 않으므로 바깥(이 페이지)에서 처리
+// (이 처리가 안 되는 브라우저에서도 말풍선은 CSS로 열리고, 이동은 위에서 바꾼 주소로 동작)
+function bindFrameNotes(fr, doc) {
+  // 틀은 문서 전체 높이라 fixed = 문서 기준 좌표. 표 칸처럼 좁은 곳에서도 잘리지 않게 번호 바로 아래에 놓음
+  const place = (wrap) => {
+    const pop = wrap.querySelector('.nw-fnpop');
+    if (!pop) return null;
+    const set = (k, v) => pop.style.setProperty(k, v, 'important');
+    const W = doc.documentElement.clientWidth;
+    const H = fr.clientHeight;
+    set('position', 'fixed'); set('right', 'auto'); set('bottom', 'auto'); set('margin', '0'); set('left', '0'); set('top', '0');
+    set('width', 'max-content'); set('max-width', `${Math.min(340, W - 24)}px`);
+    const shown = pop.style.display;
+    pop.style.display = 'block';
+    const r = wrap.getBoundingClientRect();
+    const w = pop.offsetWidth; const h = pop.offsetHeight;
+    pop.style.display = shown;
+    set('left', `${Math.max(12, Math.min(r.left + r.width / 2 - w / 2, W - w - 12))}px`);
+    set('top', `${r.bottom + h + 8 > H && r.top - h > 0 ? r.top - h : r.bottom}px`);
+    return pop;
+  };
+  const onEnter = (e) => { const w = e.target.closest?.('.nw-fnwrap'); if (w && !e.target.closest('.nw-fnpop')) place(w); };
+  doc.addEventListener('mouseover', onEnter);
+  doc.addEventListener('focusin', onEnter);
+  doc.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="about:srcdoc#"]');
+    const wrap = e.target.closest?.('.nw-fnwrap');
+    if (wrap && !e.target.closest('.nw-fnpop')) { // 각주 번호: 말풍선으로 보여줌
+      e.preventDefault();
+      wrap.focus({ preventScroll: true });
+      const pop = place(wrap);
+      // 화면 아래로 잘리면 보일 만큼만 내림
+      const over = pop ? fr.getBoundingClientRect().top + pop.getBoundingClientRect().bottom + 12 - window.innerHeight : 0;
+      if (over > 0) window.scrollBy({ top: over, behavior: 'smooth' });
+      return;
+    }
+    if (!a) return;
+    e.preventDefault();
+    let key = a.getAttribute('href').slice('about:srcdoc#'.length);
+    try { key = decodeURIComponent(key); } catch { /* 그대로 사용 */ }
+    const target = key && doc.getElementById(key);
+    if (!target) return;
+    doc.activeElement?.blur?.(); // 열려 있던 말풍선 닫기
+    for (let n = target; n; n = n.parentElement) if (n.tagName === 'DETAILS') n.open = true;
+    fr.style.height = `${Math.max(200, doc.documentElement.scrollHeight)}px`; // 펼친 만큼 먼저 늘려야 끝까지 이동함
+    const t = target.getBoundingClientRect();
+    const y = window.scrollY + fr.getBoundingClientRect().top + t.top;
+    window.scrollTo({ top: Math.max(0, y - Math.max(80, (window.innerHeight - t.height) / 2)), behavior: 'smooth' });
+  });
+}
 
 export async function renderViewer(root, id, client) {
   root.innerHTML = `<div class="viewer-wrap"><div class="center-box"><div class="spinner"></div></div></div>`;
@@ -190,17 +250,18 @@ export async function renderViewer(root, id, client) {
     <p class="viewer-foot muted small">${icon('shield-check', 13)} 읽기 전용 사본이에요. 내용은 공유한 사람의 책임이며, O-note는 이 문서의 원본이나 작성자 정보를 공개하지 않아요.</p>
   </div>`;
   const fr = root.querySelector('.viewer-frame');
-  fr.srcdoc = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${FRAME_CSS}</style></head><body>${data.html}</body></html>`;
+  fr.srcdoc = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${FRAME_CSS}</style></head><body>${localizeAnchors(data.html)}</body></html>`;
   const fit = () => { try { const doc = fr.contentDocument; if (doc?.body) fr.style.height = `${Math.max(200, doc.documentElement.scrollHeight)}px`; } catch { /* noop */ } };
   fr.addEventListener('load', () => {
     fit();
     try {
       const doc = fr.contentDocument;
+      bindFrameNotes(fr, doc);
       doc.addEventListener('toggle', fit, true);
       new ResizeObserver(fit).observe(doc.body);
       doc.querySelectorAll('img').forEach((im) => im.addEventListener('load', fit));
       // 문서 밖으로 가는 링크는 새 창으로
-      doc.querySelectorAll('a[href]').forEach((a) => { if (!a.getAttribute('href').startsWith('#')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } });
+      doc.querySelectorAll('a[href]').forEach((a) => { if (!a.getAttribute('href').startsWith('about:srcdoc#')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } });
     } catch { /* noop */ }
   });
   window.addEventListener('resize', fit);
