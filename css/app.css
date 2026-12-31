@@ -1743,3 +1743,29 @@ ol.sa-hint { padding-left: 18px; margin: 6px 0; }
 .se-arch[open] > summary { margin-bottom: 8px; }
 .se-arch .row-inline { flex-wrap: wrap; }
 .sa-panel > .btn:first-child { margin-bottom: 12px; }
+
+/* ---------- 공동작업실: 하트 ---------- */
+.heart { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--sub); font: inherit; font-size: 12.5px; line-height: 1; }
+.heart b { font-weight: 700; }
+.heart b:empty { display: none; }
+button.heart { cursor: pointer; }
+button.heart:hover, .heart.on, .heart.has { color: var(--pink); border-color: color-mix(in srgb, var(--pink) 45%, transparent); }
+.heart.on .ic, .heart.has .ic { fill: currentColor; }
+.heart.is-still { border-color: transparent; background: transparent; padding-inline: 2px; }
+.ic-foot .heart, .memo-top .heart { margin-left: auto; }
+.memo-top .heart { background: rgba(255, 255, 255, .6); border-color: rgba(0, 0, 0, .1); color: #8b8676; }
+.memo-top .heart.is-still { background: transparent; border-color: transparent; }
+.memo-top .heart.on, .memo-top .heart.has, .memo-top button.heart:hover { color: #d9527a; }
+.heart-line { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+.heart-line .heart, .lb-heart .heart { min-height: 36px; padding: 6px 14px; font-size: 14px; }
+.heart-line .is-still, .lb-heart .is-still { padding-inline: 2px; }
+.rdoc-comments .heart-line { margin: 0 0 12px; }
+.lb-heart { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+/* 사진 위 하트: 사진 색과 상관없이 보이도록 어두운 바탕 */
+.ph-item .heart { position: absolute; right: 6px; bottom: 6px; z-index: 1; color: #fff; background: rgba(0, 0, 0, .5); border-color: transparent; backdrop-filter: blur(4px); }
+.ph-item .heart.on, .ph-item .heart.has, .ph-item button.heart:hover { color: #ff9db8; }
+.ph-item .heart.is-still { padding-inline: 9px; }
+.ph-item:has(.heart) figcaption { padding-right: 62px; }
+.heart-fab { position: fixed; right: 16px; bottom: calc(100px + env(safe-area-inset-bottom)); z-index: 60; margin: 0; }
+.heart-fab [data-hnames] { display: none; }
+.heart-fab .heart { background: var(--surface); box-shadow: 0 4px 14px rgba(0, 0, 0, .15); padding-inline: 14px; }

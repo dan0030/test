@@ -28,6 +28,7 @@ import * as Rooms from './views/rooms.js';
 import * as RoomDocs from './views/room-docs.js';
 import * as RoomLink from './views/room-link.js';
 import * as RoomComments from './views/room-comments.js';
+import * as RoomHearts from './views/room-hearts.js';
 
 const app = document.getElementById('app');
 let sb = null;
@@ -729,11 +730,19 @@ function route() {
   // 공동작업실 문서: 아래에 참여자 모두가 보는 코멘트 (편집 화면 제외, 연성 읽기는 버튼으로)
   if (rit?.room && view.isConnected) {
     const rc = { post: rit.id, pw: rit.room.pw || null };
-    if (parts[0] === 'read') RoomComments.roomCommentsButton(view, rc);
-    else if (parts[0] === 's' || (parts[0] === 'w' && parts[2] !== 'edit')) {
+    const heart = document.createElement('div');
+    const rh = { room: rit.room.id, post: rit.id, mine: rit.room.mine, pw: rit.room.pw || null };
+    if (parts[0] === 'read') {
+      RoomComments.roomCommentsButton(view, rc);
+      heart.className = 'heart-fab'; view.appendChild(heart);
+      RoomHearts.mountPostHeart(heart, rh);
+    } else if (parts[0] === 's' || (parts[0] === 'w' && parts[2] !== 'edit')) {
       const box = document.createElement('div'); box.className = 'rdoc-comments';
       view.appendChild(box);
-      RoomComments.mountRoomComments(box, rc);
+      const cbox = document.createElement('div');
+      box.append(heart, cbox);
+      RoomHearts.mountPostHeart(heart, rh);
+      RoomComments.mountRoomComments(cbox, rc);
     }
   }
   const titles = { w: get(parts[1])?.data.title, s: get(parts[1])?.data.title, p: get(parts[1])?.data.title, read: get(parts[1])?.data.title, ssul: get(parts[1])?.data.title };

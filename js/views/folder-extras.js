@@ -7,6 +7,7 @@ import { CONFIG } from '../config.js';
 import { imgAttrs, icon, esc, emptyState, modal, toast, confirmBox, isRef, TYPES, folderIcon } from '../ui.js';
 import { saveImage, LIMITS } from '../images.js';
 import { itemHref, pageHead } from '../common.js';
+import { heartHTML, heartLine, bindHearts, bindHeartLine } from './room-hearts.js';
 
 // ---------------- 공통 ----------------
 // 폴더 자료 고치기·사진 올리기: 개인 캐릭터 폴더는 내 기록에, 공동작업실 폴더(f.room)는 작업실 서버에
@@ -78,6 +79,8 @@ const folderTag = (f) => `<span class="ftag" style="--c:${esc(f.data.color || '#
 const TAG_MAX = 10;
 const cleanTag = (t) => String(t || '').replace(/^#+/, '').replace(/\s+/g, ' ').trim().slice(0, 20);
 const tagsOf = (p) => (Array.isArray(p.tags) ? p.tags.filter((t) => typeof t === 'string' && t) : []);
+// 내가 올린 사진인지 (올린 사람은 하트가 생긴 뒤 올린 공동작업실 사진에만 적혀 있음)
+const isMine = (f, p) => !!p.by && p.by === f?.room?.me;
 function photoView(body, folders, single, view = 'all', tagSel = null) {
   const own = []; const fromWish = []; const fromDocs = [];
   folders.forEach((f) => {
@@ -110,11 +113,13 @@ function photoView(body, folders, single, view = 'all', tagSel = null) {
       ${allTags.length ? `<button type="button" class="fsel-c ${tagSel === '\u0000' ? 'on' : ''}" data-tag="\u0000">태그 없음 <span class="muted">${own.filter((p) => !tagsOf(p).length).length}</span></button>` : '<span class="muted small">사진을 눌러 태그를 붙이면 여기서 태그별로 모아 볼 수 있어요.</span>'}
     </div>` : ''}`;
   const tag = (p) => (single ? '' : folderTag(p.folder));
+  const hearts = single?.room?.hearts; // 공동작업실 사진 탭에서만
   const card = (p, i) => `<figure class="ph-item" data-i="${i}">
       <img ${extImg(p.src)} alt="${esc(p.cap || '')}" loading="lazy">
       ${tag(p) ? `<div class="ph-ftag">${tag(p)}</div>` : ''}
       ${tagging && p.own && tagsOf(p).length ? `<div class="ph-ptags">${tagsOf(p).map((t) => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
       ${p.own ? (p.cap ? `<figcaption>${esc(p.cap)}</figcaption>` : '') : p.wish ? `<figcaption class="ph-from">${icon('gift', 12)} ${esc(p.wish.title || host(p.wish.url) || '커미션')}</figcaption>` : `<figcaption class="ph-from">${icon(TYPES[p.doc.type]?.icon || 'file', 12)} ${esc(p.doc.data.title || '제목 없음')}</figcaption>`}
+      ${p.own ? heartHTML(hearts, 'photo', p.id, { mine: isMine(single, p) }) : ''}
     </figure>`;
   const empty = view === 'docs'
     ? emptyState('images', single ? '폴더 문서에 사진이 없어요' : '폴더 문서에 사진이 없어요', '캐릭터 사진, 연성 표지, 본문에 넣은 사진이 여기에 자동으로 모여요.')
@@ -141,6 +146,7 @@ function photoView(body, folders, single, view = 'all', tagSel = null) {
   const target = async () => single || pickFolder(folders, '사진을 넣을 폴더');
   body.querySelector('#ph-up').onclick = async () => { const f = await target(); if (f && await uploadPhotos(f, newTags)) again(); };
   body.querySelector('#ph-url').onclick = async () => { const f = await target(); if (f && await addPhotoUrl(f, newTags)) again(); };
+  if (hearts && list.length) bindHearts(body.querySelector('.ph-grid'), hearts);
   body.querySelector('.ph-grid')?.addEventListener('click', (e) => {
     const fig = e.target.closest('.ph-item');
     if (fig) lightbox(single, list, +fig.dataset.i, again, tagging ? allTags.map(([t]) => t) : null);
@@ -159,7 +165,7 @@ export async function pickFolder(folders, title) {
 }
 
 // 사진 올리기 / 주소로 넣기 (폴더 f에 저장) → 넣었으면 true
-const addPhotos = (f, items) => fUpdate(f, (dd) => ({ ...dd, photos: [...items, ...(dd.photos || [])] }), { silent: true });
+const addPhotos = (f, items) => fUpdate(f, (dd) => ({ ...dd, photos: [...items.map((x) => (f.room?.me ? { ...x, by: f.room.me } : x)), ...(dd.photos || [])] }), { silent: true });
 async function uploadPhotos(f, tags = null) {
   const files = (await pickFiles()).filter((x) => /^image\//.test(x.type));
   if (!files.length) return false;
@@ -204,6 +210,8 @@ function lightbox(f, list, start, after, known = null) {
     onOpen: (w, close) => {
       const box = w.querySelector('.lb');
       bindBroken(box);
+      const hearts = f?.room?.hearts;
+      if (hearts) bindHeartLine(box, hearts, { onChange: () => { changed = true; } });
       const draw = () => {
         const p = list[i];
         w.querySelector('.modal-head h3').textContent = `사진 ${i + 1} / ${list.length}`;
@@ -213,6 +221,7 @@ function lightbox(f, list, start, after, known = null) {
             <img ${extImg(p.src)} alt="${esc(p.cap || '')}">
             ${list.length > 1 ? `<button class="icon-btn lb-nav next" data-go="1" aria-label="다음 사진">${icon('chevron-right', 26)}</button>` : ''}
           </div>
+          ${p.own && hearts?.ready && p.id ? `<div class="lb-heart">${heartLine(hearts, 'photo', p.id, { mine: isMine(f, p) })}</div>` : ''}
           ${p.own && known ? `<div class="lb-tags">
               ${icon('tag', 14)}
               ${tagsOf(p).map((t) => `<span class="lb-tag">#${esc(t)}<button type="button" data-untag="${esc(t)}" aria-label="태그 ${esc(t)} 빼기">${icon('x', 12)}</button></span>`).join('')}
