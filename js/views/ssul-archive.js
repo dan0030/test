@@ -53,7 +53,7 @@ function memo(fn) {
 const clean = memo(cleanRichHtml);
 // 정리된 꾸민 글(cleanRichHtml 결과) → 글자만. DOMPurify를 다시 돌리지 않아 빠름
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-const cleanText = memo((h) => h.replace(/<br\s*\/?>|<\/(?:p|div|h[1-6]|li|tr|td|th|blockquote|dt|dd|summary|figcaption)>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m, k) => ENT[k]));
+const cleanText = memo((h) => h.replace(/<br\s*\/?>|<\/(?:p|div|h[1-6]|li|tr|td|th|blockquote|dt|dd|summary|figcaption)>|<[uo]l\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m, k) => ENT[k]));
 const fileBase = (s) => (s || 'ssul-archive').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'ssul-archive';
 
 // O-note 꾸민 글(줄바꿈 = <br>) → 아카이브 문단 (빈 줄 = 문단 나눔)

@@ -381,6 +381,10 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .img-rs.dragging .img-rs-h { background: var(--accent); }
 .ed-area hr { border: 0; border-top: 1px solid var(--line); margin: 20px auto; width: 50%; }
 .ed-area rt { font-size: .55em; }
+/* 글머리·번호 목록과 하위 항목 (모든 에디터 · 보기 화면 공통) */
+:is(.ed-area, .rich-area, .ssul-body, .room-text, .nw-edit-doc .nw-body) :is(ul, ol) { margin: .3em 0 .8em; padding-left: 1.6em; }
+:is(.ed-area, .rich-area, .ssul-body, .room-text, .nw-edit-doc .nw-body) :is(ul, ol) :is(ul, ol) { margin: 0; }
+:is(.ed-area, .rich-area, .ssul-body, .room-text) li { margin: .15em 0; }
 .ed-status { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--sub); background: var(--surface-2); border-radius: 0 0 var(--radius) var(--radius); }
 .ed-status b { color: var(--text); font-variant-numeric: tabular-nums; }
 .ed-pop { position: absolute; z-index: 200; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 8px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
