@@ -11,6 +11,7 @@ import { installHelp, openHelp, topicForHash } from './help.js';
 import * as Home from './views/home.js';
 import * as Folders from './views/folders.js';
 import * as Extras from './views/folder-extras.js';
+import * as Playlists from './views/playlists.js';
 import * as Wiki from './views/wiki.js';
 import * as Story from './views/story.js';
 import * as Plot from './views/plot.js';
@@ -463,6 +464,7 @@ const NAV = [
     ['#/memo', 'sticky-note', '메모', '짧은 메모'],
     ['#/photos', 'images', '사진 모음', '모든 폴더의 사진 자료'],
     ['#/commissions', 'gift', '커미션', '위시리스트 · 신청 · 마감 관리'],
+    ['#/playlists', 'music', '플레이리스트', '유튜브 링크로 만드는 노래 목록'],
   ] },
   { h: '#/rooms', ic: 'users', n: '공동작업실', d: '여럿이 함께 쓰는 작업실', badge: 'room' },
   { h: '#/bookmarks', ic: 'bookmark', n: '북마크', d: '모아 보기' },
@@ -694,6 +696,7 @@ function route() {
       case 'folder': r = Folders.renderFolder(view, parts[1], q); break;
       case 'photos': r = Extras.renderAllPhotos(view, q); break;
       case 'commissions': r = Extras.renderAllWishes(view, q); break;
+      case 'playlists': r = Playlists.renderAllPlaylists(view, q); break;
       case 'list':
         if (parts[1] === 'character' || parts[1] === 'world') r = Wiki.renderList(view, parts[1], q);
         else if (parts[1] === 'story') r = Story.renderList(view, q);

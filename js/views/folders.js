@@ -12,6 +12,8 @@ import { newPlot } from './plot.js';
 import { newSsul } from './ssul.js';
 import { quickMemo, memoBoard } from './memo.js';
 import { renderPhotos, renderWishes, photoCount } from './folder-extras.js';
+import { renderFolderPlaylists, playlistCount } from './playlists.js';
+import { attachModes } from '../viewmode.js';
 
 const PAIRTLE_PRESETS = {
   '기본 페어틀': ['상대를 부르는 호칭', '첫인상', '지금의 인상', '상대의 좋은 점', '상대의 싫은(?) 점', '상대에게 숨기고 있는 것', '질투 포인트', '스킨십 반응', '이미지 컬러', '상징하는 꽃·동물', '테마곡', '관계를 한 줄로'],
@@ -33,6 +35,7 @@ export function renderList(root) {
         <div class="fc-stats">${['character', 'world', 'story', 'plot', 'memo'].map((t) => { const c = inFolder(f.id, t).length; return c ? `<span title="${TYPES[t].label}">${icon(TYPES[t].icon, 13)} ${c}</span>` : ''; }).join('')}${(f.data.photos || []).length ? `<span title="사진">${icon('images', 13)} ${f.data.photos.length}</span>` : ''}${(f.data.wishes || []).length ? `<span title="커미션">${icon('gift', 13)} ${f.data.wishes.length}</span>` : ''}${n || (f.data.photos || []).length || (f.data.wishes || []).length ? '' : '<span class="muted">비어 있음</span>'}</div>
       </a>`;
     }).join('')}</div>` : emptyState('folder-heart', '아직 페어 폴더가 없어요', '최애 페어 이름으로 첫 폴더를 만들어보세요!', `<button class="btn primary" id="new2">${icon('folder-plus', 18)} 폴더 만들기</button>`)}`;
+  attachModes(root.querySelector('.folder-grid'), 'onote-folder-mode', ['cards', 'list', 'small']);
   root.querySelectorAll('#new,#new2').forEach((b) => (b.onclick = async () => { const f = await newFolderDialog(); if (f) location.hash = `#/folder/${f.id}`; }));
 }
 
@@ -42,7 +45,7 @@ export function renderFolder(root, id, q) {
   const d = f.data;
   const tab = q.get('tab') || 'pair';
   const tabs = [['pair', 'heart-handshake', '페어틀'], ...['character', 'world', 'story', 'plot', 'ssul', 'memo'].map((t) => [t, TYPES[t].icon, `${TYPES[t].label} ${inFolder(id, t).length || ''}`]),
-    ['photos', 'images', `사진 ${photoCount(d, id) || ''}`], ['wish', 'gift', `커미션 ${(d.wishes || []).length || ''}`]];
+    ['photos', 'images', `사진 ${photoCount(d, id) || ''}`], ['wish', 'gift', `커미션 ${(d.wishes || []).length || ''}`], ['music', 'music', `플레이리스트 ${playlistCount(d) || ''}`]];
 
   root.innerHTML = `
     <header class="folder-hero" style="--c:${d.color || '#ccc'}">
@@ -61,15 +64,19 @@ export function renderFolder(root, id, q) {
     <div class="tabs">${tabs.map(([k, ic, n]) => `<a class="tab ${tab === k ? 'on' : ''}" href="#/folder/${id}?tab=${k}">${icon(ic, 16)} ${esc(n)}</a>`).join('')}</div>
     <div id="f-body"></div>`;
 
+  // 탭이 많아 가려질 때 지금 탭이 보이게
+  const tabBar = $('.tabs', root); const onTab = $('.tab.on', tabBar);
+  if (onTab) tabBar.scrollLeft = onTab.offsetLeft - tabBar.offsetLeft - (tabBar.clientWidth - onTab.offsetWidth) / 2;
   $('#f-edit', root).onclick = async () => { await newFolderDialog(f); renderFolder(root, id, q); };
   $('#f-del', root).onclick = async () => {
-    if (await confirmBox(`'${d.title}' 폴더를 삭제할까요? 안의 글은 지워지지 않고 폴더 연결만 해제돼요.`, '폴더 삭제', true)) { remove(id); location.hash = '#/folders'; }
+    if (await confirmBox(`'${d.title}' 폴더를 삭제할까요? 안의 글은 지워지지 않고 폴더 연결만 해제돼요.${(d.photos || []).length || (d.wishes || []).length || playlistCount(d) ? ' 폴더에 모은 사진·커미션·플레이리스트는 함께 지워져요.' : ''}`, '폴더 삭제', true)) { remove(id); location.hash = '#/folders'; }
   };
 
   const body = $('#f-body', root);
   if (tab === 'pair') return renderPairtle(body, f, () => renderFolder(root, id, q));
   if (tab === 'photos') return renderPhotos(body, f, () => renderFolder(root, id, q));
   if (tab === 'wish') return renderWishes(body, f, () => renderFolder(root, id, q));
+  if (tab === 'music') { renderFolderPlaylists(body, f, q); return; }
   // 메모는 메모 화면과 똑같은 포스트잇 보드로
   if (tab === 'memo') { memoBoard(body, { folderId: id }); return; }
   const items = inFolder(id, tab);

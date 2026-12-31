@@ -7,6 +7,7 @@ import { CONFIG } from '../config.js';
 import { imgAttrs, icon, esc, emptyState, modal, toast, confirmBox, isRef, TYPES, folderIcon } from '../ui.js';
 import { saveImage, LIMITS } from '../images.js';
 import { itemHref, pageHead } from '../common.js';
+import { readMode, writeMode, modeSeg } from '../viewmode.js';
 
 // ---------------- 공통 ----------------
 // 폴더 자료 고치기·사진 올리기: 개인 페어 폴더는 내 기록에, 공동작업실 폴더(f.room)는 작업실 서버에
@@ -23,7 +24,7 @@ const httpUrl = (raw) => {
 const imgUrl = (raw) => { const u = httpUrl(raw); return u ? u.replace(/^http:/, 'https:') : ''; };
 const host = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 // 깨진 외부 이미지는 자리만 남기고 흐리게
-function bindBroken(root) {
+export function bindBroken(root) {
   root.addEventListener('error', (e) => { const t = e.target; if (t.tagName === 'IMG') t.classList.add('img-missing'); }, true);
 }
 // 폴더 위쪽 탭의 개수 표시를 지금 값으로 맞춤 (탭 안에서만 다시 그릴 때)
@@ -31,10 +32,10 @@ function syncTab(body, key, ic, label, n) {
   const t = body.parentElement?.querySelector(`.tab[href$="tab=${key}"]`);
   if (t) t.innerHTML = `${icon(ic, 16)} ${esc(`${label} ${n || ''}`)}`;
 }
-function pickFiles(accept = 'image/*') {
+function pickFiles(accept = 'image/*', multiple = true) {
   return new Promise((resolve) => {
     const i = document.createElement('input');
-    i.type = 'file'; i.accept = accept; i.multiple = true;
+    i.type = 'file'; i.accept = accept; i.multiple = multiple;
     i.onchange = () => resolve([...i.files]);
     i.click();
   });
@@ -71,7 +72,7 @@ export function photoCount(d, folderId) { return (d.photos || []).length + wishP
 export function renderPhotos(body, f, rerender, view = 'all') { photoView(body, [f], f, view); }
 
 // 폴더 이름표 (여러 폴더를 모아 볼 때)
-const folderTag = (f) => `<span class="ftag" style="--c:${esc(f.data.color || '#ccc')}">${esc(f.data.title || '폴더')}</span>`;
+export const folderTag = (f) => `<span class="ftag" style="--c:${esc(f.data.color || '#ccc')}">${esc(f.data.title || '폴더')}</span>`;
 
 // 사진 목록 화면: single = 한 폴더(폴더 안 사진 탭) / null = 모든 폴더(사진 모음 메뉴)
 // 공동작업실 사진 탭: 사진마다 태그를 붙이고 태그별로 모아 봄
@@ -341,6 +342,14 @@ function withStatus(w, status) {
   return nw;
 }
 
+// 썸네일이 없거나 이미지가 깨졌을 때 보이는 기본 썸네일 (커미션마다 색이 조금씩 다름)
+const HUES = [255, 330, 20, 45, 150, 190, 215, 285];
+function defaultThumb(w, size = 30) {
+  const key = w.title || w.url || '';
+  let n = 0; for (const c of key) n = (n * 31 + c.codePointAt(0)) >>> 0;
+  return `<span class="wish-def" style="--h:${HUES[n % HUES.length]}">${icon('palette', size)}<b>${esc(w.site || host(w.url) || '커미션')}</b></span>`;
+}
+
 export function wishCard(w, tag = '') {
   const st = STATUS[w.status] || STATUS.want;
   const site = w.site || host(w.url);
@@ -351,8 +360,8 @@ export function wishCard(w, tag = '') {
   const dates = w.status !== 'want' && (w.appliedAt || w.dueAt || w.doneAt)
     ? `<div class="wish-dates">${w.appliedAt ? `<span>신청 ${shortDate(w.appliedAt)}</span>` : ''}${w.dueAt ? `<span>마감 ${shortDate(w.dueAt)}</span>` : ''}${w.status === 'done' && w.doneAt ? `<span>받음 ${shortDate(w.doneAt)}</span>` : ''}${ddayHTML(w)}</div>` : '';
   return `<article class="card wish ${w.status === 'done' ? 'is-done' : ''}" data-id="${esc(w.id)}">
-    <a class="wish-thumb ${w.image ? '' : 'ph'}" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(w.title || site)} 열기">
-      ${w.image ? `<img ${extImg(w.image)} alt="" loading="lazy">` : icon('gift', 34)}
+    <a class="wish-thumb" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(w.title || site)} 열기">
+      ${defaultThumb(w)}${w.image ? `<img ${extImg(w.image)} alt="" loading="lazy">` : ''}
     </a>
     <div class="wish-body">
       ${tag ? `<div class="wish-ftag">${tag}</div>` : ''}
@@ -413,8 +422,8 @@ function manageTable(list, tagOf = () => '') {
     <p class="muted small">줄을 누르면 신청일·마감일·작업물을 고칠 수 있어요.</p>`;
 }
 
-let wishMode = 'cards';
-try { wishMode = localStorage.getItem('onote-wish-mode') === 'table' ? 'table' : 'cards'; } catch { /* noop */ }
+const WISH_MODES = ['cards', 'list', 'table'];
+let wishMode = readMode('onote-wish-mode', WISH_MODES);
 
 export function renderWishes(body, f, rerender, filter = 'all') { wishView(body, [f], f, filter); }
 
@@ -427,15 +436,14 @@ function wishView(body, folders, single, filter = 'all') {
   const tagOf = single ? () => '' : (w) => folderTag(owner.get(w.id));
   const cnt = (k) => list.filter((w) => (w.status || 'want') === k).length;
   const seg = (k, label, n) => `<button type="button" data-f="${k}" class="${filter === k ? 'on' : ''}">${label} <span class="muted">${n}</span></button>`;
-  const modeSeg = `<div class="seg wm-mode"><button type="button" data-m="cards" class="${wishMode === 'cards' ? 'on' : ''}">${icon('layout-dashboard', 14)} 카드</button><button type="button" data-m="table" class="${wishMode === 'table' ? 'on' : ''}">${icon('table', 14)} 관리표</button></div>`;
   body.innerHTML = `
     <p class="hint">${icon('info', 14)} ${single?.room ? '작업실 참여자가 함께 보는 커미션 위시리스트예요. 합작·단체 커미션을 같이 정리해 보세요.' : single ? '받고 싶은 커미션 링크를 모아두는 위시리스트예요.' : '모든 페어 폴더의 커미션을 한곳에서 봐요. 위에서 폴더를 고르면 그 폴더 커미션만 보여요.'} 가격은 항목별로 여러 개 적을 수 있고, 신청한 커미션은 신청일·마감일·작업물까지 함께 관리해요. <b>관리표</b>에서 진행 중인 커미션을 마감 순서로 한눈에 볼 수 있어요.</p>
     <div class="toolbar-row ph-tools">
       <button class="btn primary" id="w-add">${icon('plus', 16)} 커미션 링크 추가</button>
-      ${list.length ? modeSeg : ''}
+      ${list.length ? modeSeg(WISH_MODES, wishMode) : ''}
       ${list.length ? `<div class="seg ph-seg">${seg('all', '전체', list.length)}${Object.entries(STATUS).map(([k, s]) => seg(k, s.label, cnt(k))).join('')}</div>` : ''}
     </div>
-    ${shown.length ? (wishMode === 'table' ? manageTable(shown, tagOf) : `<div class="wish-grid">${shown.map((w) => wishCard(w, tagOf(w))).join('')}</div>`)
+    ${shown.length ? (wishMode === 'table' ? manageTable(shown, tagOf) : `<div class="wish-grid as-${wishMode}">${shown.map((w) => wishCard(w, tagOf(w))).join('')}</div>`)
     : emptyState('gift', list.length ? '이 상태의 커미션이 없어요' : '커미션 위시리스트가 비어 있어요', list.length ? '' : `마음에 드는 작가님의 커미션 링크를 모아보세요. 크레페, 포스타입, X(트위터) 등 어떤 링크든 괜찮아요.${single ? '' : ' 담을 때 어느 페어 폴더에 넣을지 고를 수 있어요.'}`)}`;
   bindBroken(body);
   const again = (fl = filter) => wishView(body, folders, single, fl);
@@ -443,7 +451,7 @@ function wishView(body, folders, single, filter = 'all') {
   body.querySelector('.wm-mode')?.addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]'); if (!b) return;
     wishMode = b.dataset.m;
-    try { localStorage.setItem('onote-wish-mode', wishMode); } catch { /* noop */ }
+    writeMode('onote-wish-mode', wishMode);
     again();
   });
   const save = (f, fn) => fUpdate(f, (dd) => ({ ...dd, wishes: fn(dd.wishes || []) }), { silent: true });
@@ -491,7 +499,7 @@ function wishView(body, folders, single, filter = 'all') {
 }
 
 // ================= 좌측 메뉴: 사진 모음 · 커미션 (모든 폴더) =================
-function allView(root, q, { key, ic, title, desc, render }) {
+export function allView(root, q, { key, ic, title, desc, render }) {
   const folders = all('folder');
   const fid = q.get('f') || '';
   const cur = folders.find((f) => f.id === fid) || null;
@@ -520,6 +528,7 @@ export function wishDialog(old, f = null) {
   if (!prices.length) prices.push({ name: '', amount: '', pick: false });
   const works = (w.works || []).map((x) => ({ ...x }));
   let status = w.status || 'want';
+  let upImg = isRef(w.image) || /^data:image\//.test(w.image) ? w.image : ''; // 직접 올린 썸네일 (주소보다 먼저)
   const cloud = store.mode === 'cloud';
   const statusSeg = Object.entries(STATUS).map(([k, s]) => `<button type="button" data-s="${k}" class="${status === k ? 'on' : ''}">${s.label}</button>`).join('');
   return modal({
@@ -532,7 +541,10 @@ export function wishDialog(old, f = null) {
       <div id="wd-prev"></div>
       <label class="lbl">제목</label><input class="input" id="wd-title" maxlength="200" value="${esc(w.title)}" placeholder="예: OO작가님 반신 커미션">
       <label class="lbl">설명</label><textarea class="input" id="wd-desc" rows="2" maxlength="300">${esc(w.desc)}</textarea>
-      <label class="lbl">대표 이미지 주소 <span class="muted small">(비워도 돼요)</span></label><input class="input" id="wd-img" inputmode="url" value="${esc(w.image)}" placeholder="https://…">
+      <label class="lbl">썸네일 <span class="muted small">(비워두면 기본 썸네일이 나와요)</span></label>
+      <div class="wd-url"><input class="input" id="wd-img" inputmode="url" value="${esc(upImg ? '' : w.image)}" placeholder="이미지·GIF 주소 https://…">
+        <button type="button" class="btn ghost" id="wd-imgup">${icon('upload', 16)} 올리기</button></div>
+      <p class="muted small" id="wd-imgmsg"></p>
 
       <label class="lbl">가격표 <span class="muted small">(항목별로 여러 개)</span></label>
       <div id="wd-prices"></div>
@@ -559,8 +571,8 @@ export function wishDialog(old, f = null) {
           const url = httpUrl(m.querySelector('#wd-url').value);
           if (!url) { toast('커미션 링크를 확인해 주세요', 'error'); return false; }
           const imgRaw = m.querySelector('#wd-img').value.trim();
-          const image = imgRaw ? imgUrl(imgRaw) : '';
-          if (imgRaw && !image) { toast('대표 이미지 주소를 확인해 주세요', 'error'); return false; }
+          const image = upImg || (imgRaw ? imgUrl(imgRaw) : '');
+          if (imgRaw && !image) { toast('썸네일 이미지 주소를 확인해 주세요', 'error'); return false; }
           const sameHost = host(url) === host(w.url) || !old;
           const out = {
             ...w, url, image,
@@ -584,9 +596,10 @@ export function wishDialog(old, f = null) {
       bindBroken(m);
       const drawPrev = () => {
         const url = httpUrl($m('#wd-url').value);
-        const img = imgUrl($m('#wd-img').value);
+        const img = upImg || imgUrl($m('#wd-img').value);
         const title = $m('#wd-title').value.trim();
-        $m('#wd-prev').innerHTML = url ? `<div class="wd-prev">${img ? `<img ${extImg(img)} alt="">` : `<span class="ph">${icon('gift', 26)}</span>`}<div><span class="muted small">${esc(w.site || host(url))}</span><b>${esc(title || host(url))}</b></div></div>` : '';
+        $m('#wd-imgmsg').innerHTML = upImg ? `올린 이미지를 쓰고 있어요. <button type="button" class="link" id="wd-imgrm">올린 이미지 빼기</button>` : 'GIF·움직이는 WebP는 움직이는 그대로 보여요. 올리기는 1.5MB까지, 주소로 넣으면 크기 제한이 없어요.';
+        $m('#wd-prev').innerHTML = url || img ? `<div class="wd-prev"><span class="wd-th">${defaultThumb({ title, url, site: w.site }, 18)}${img ? `<img ${extImg(img)} alt="">` : ''}</span><div><span class="muted small">${esc(w.site || host(url))}</span><b>${esc(title || host(url))}</b></div></div>` : '';
       };
       // ----- 가격표 -----
       const drawTotal = () => {
@@ -652,6 +665,15 @@ export function wishDialog(old, f = null) {
         inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addUrl(); } });
         inp.focus();
       };
+      // ----- 썸네일 -----
+      $m('#wd-imgup').onclick = async () => {
+        const file = (await pickFiles('image/*', false))[0];
+        if (!file) return;
+        toast('썸네일을 올리는 중…');
+        try { upImg = await (f ? fSaveImage(f, file, 'thumb') : saveImage(file, 'thumb')); $m('#wd-img').value = ''; drawPrev(); } catch (err) { toast(err.message || '사진을 올리지 못했어요', 'error'); }
+      };
+      $m('#wd-imgmsg').addEventListener('click', (e) => { if (e.target.closest('#wd-imgrm')) { upImg = ''; drawPrev(); } });
+      $m('#wd-img').addEventListener('input', () => { if ($m('#wd-img').value.trim()) upImg = ''; }); // 주소를 새로 적으면 주소를 씀
       // ----- 미리보기 -----
       ['#wd-url', '#wd-img', '#wd-title'].forEach((s) => $m(s).addEventListener('input', drawPrev));
       const run = async () => {
@@ -675,7 +697,7 @@ export function wishDialog(old, f = null) {
         w.site = p.site || host(url); w.icon = p.icon;
         if (p.title) $m('#wd-title').value = p.title;
         if (p.desc) $m('#wd-desc').value = p.desc;
-        if (p.image) $m('#wd-img').value = p.image;
+        if (p.image && !upImg) $m('#wd-img').value = p.image;
         // 사이트에 가격 정보가 있으면 빈 가격 칸에 넣음
         if (p.price && !prices.some((x) => x.amount.trim())) { prices[0].amount = p.price; drawPrices(); }
         msg.textContent = p.title || p.image ? '미리보기를 불러왔어요. 필요하면 고쳐서 저장하세요.' : '사이트에 미리보기 정보가 거의 없어요. 제목과 이미지를 직접 적어도 돼요.';

@@ -14,6 +14,7 @@ const SPEC = {
   content: { max: 1100, q: 0.72 }, // 본문 사진
   profile: { max: 720, q: 0.75 }, // 프로필
   cover: { max: 640, q: 0.72 }, // 표지
+  thumb: { max: 640, q: 0.74 }, // 커미션 썸네일 (움직이는 이미지는 원본 그대로)
   icon: { size: 128, q: 0.8 }, // 폴더 아이콘 (정사각형)
 };
 const mem = new Map(); // ref → objectURL
@@ -62,6 +63,64 @@ export async function encode(file, kind = 'content') {
   return blob;
 }
 
+// 파일 앞부분으로 이미지 종류 알아내기 (금고를 풀면 종류 정보가 없어서)
+const sniff = (b) => {
+  const s = String.fromCharCode(...b.slice(0, 12));
+  return s.startsWith('GIF8') ? 'image/gif' : s.startsWith('\x89PNG') ? 'image/png' : s.startsWith('\xff\xd8') ? 'image/jpeg' : 'image/webp';
+};
+// 움직이는 GIF · WebP · PNG 인지
+async function isAnimated(file) {
+  if (!/^image\/(gif|webp|png|apng)$/.test(file.type)) return false;
+  const b = new Uint8Array(await file.arrayBuffer());
+  const type = sniff(b);
+  if (type === 'image/gif') { // 화면 제어 블록(장면마다 하나)이 두 개 이상
+    let n = 0;
+    for (let i = 0; i < b.length - 3 && n < 2; i++) if (b[i] === 0x21 && b[i + 1] === 0xf9 && b[i + 2] === 4) n++;
+    return n > 1;
+  }
+  const v = new DataView(b.buffer);
+  if (type === 'image/webp') return b.length > 21 && String.fromCharCode(...b.slice(12, 16)) === 'VP8X' && !!(b[20] & 2);
+  if (type === 'image/png') {
+    for (let p = 8; p + 8 <= b.length;) {
+      const name = String.fromCharCode(...b.slice(p + 4, p + 8));
+      if (name === 'acTL') return true;
+      if (name === 'IDAT') return false;
+      p += 12 + v.getUint32(p);
+    }
+  }
+  return false;
+}
+// 썸네일은 움직임이 살아 있도록 원본을 그대로, 나머지는 줄여서
+async function prepare(file, kind) {
+  if (kind !== 'thumb' || !(await isAnimated(file))) return encode(file, kind);
+  if (file.size > LIMITS.file - 1024) throw new Error('움직이는 이미지는 1.5MB까지 올릴 수 있어요. 더 크면 이미지 주소로 넣어 주세요.');
+  await loadImg(file); // 깨진 파일 거르기
+  return stripMeta(new Uint8Array(await file.arrayBuffer()));
+}
+// 다시 그리지 않는 원본에서도 촬영 정보(EXIF·XMP)는 지움
+function stripMeta(b) {
+  const type = sniff(b);
+  const v = new DataView(b.buffer);
+  const name = (p) => String.fromCharCode(...b.slice(p, p + 4));
+  if (type === 'image/webp') {
+    for (let p = 12; p + 8 <= b.length;) {
+      const len = v.getUint32(p + 4, true);
+      if (/^(EXIF|XMP )$/.test(name(p))) b.fill(0, p + 8, Math.min(b.length, p + 8 + len));
+      p += 8 + len + (len & 1);
+    }
+  }
+  if (type === 'image/png') {
+    const keep = [b.slice(0, 8)];
+    for (let p = 8; p + 12 <= b.length;) {
+      const end = p + 12 + v.getUint32(p);
+      if (!/^(eXIf|iTXt|tEXt|zTXt)$/.test(name(p + 4))) keep.push(b.slice(p, end));
+      p = end;
+    }
+    return new Blob(keep, { type });
+  }
+  return new Blob([b], { type });
+}
+
 const toDataURL = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
 // data URL → Blob (fetch를 쓰지 않음: 보안 정책 connect-src)
 const fromDataURL = async (u) => {
@@ -81,14 +140,15 @@ async function seal(blob) {
 async function open(blob) {
   const buf = new Uint8Array(await blob.arrayBuffer());
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, store.vault.key, buf.slice(12));
-  return new Blob([pt], { type: 'image/webp' });
+  return new Blob([pt], { type: sniff(new Uint8Array(pt, 0, Math.min(12, pt.byteLength))) });
 }
 
 // ---------------- 저장 ----------------
+const extOf = (type) => ({ 'image/webp': 'webp', 'image/gif': 'gif', 'image/png': 'png' }[type] || 'jpg');
 async function upload(blob, enc = !!store.vault?.key) {
   const body = enc ? await seal(blob) : blob;
   if (body.size > LIMITS.file) throw new Error('이미지가 너무 커요. 더 작은 이미지를 써주세요.');
-  const name = `${crypto.randomUUID()}.${enc ? 'bin' : blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+  const name = `${crypto.randomUUID()}.${enc ? 'bin' : extOf(blob.type)}`;
   const path = `${uid()}/${name}`;
   const { error } = await store.sb.storage.from(BUCKET).upload(path, body, { contentType: body.type, cacheControl: '31536000', upsert: false });
   if (error) {
@@ -105,7 +165,7 @@ async function upload(blob, enc = !!store.vault?.key) {
 /** 파일 → 문서에 넣을 이미지 값 (클라우드: oimg 참조 / 체험 모드: data URL) */
 export async function saveImage(file, kind = 'content') {
   if (store.imgRoom && cloud()) return saveRoomImage(store.imgRoom, file, kind); // 공동작업실 문서를 쓰는 중
-  const blob = await encode(file, kind);
+  const blob = await prepare(file, kind);
   if (!cloud()) return toDataURL(blob);
   return upload(blob, !!store.vault?.key);
 }
@@ -326,9 +386,9 @@ export async function uploadDomImages(root) {
 export async function saveRoomImage(roomId, fileOrBlob, kind = 'content') {
   if (!cloud()) throw new Error('로그인한 계정에서만 사진을 올릴 수 있어요.');
   // 이미 줄여 둔 사진(내 사진 복사)은 그대로, 새 파일은 줄여서
-  const blob = !(fileOrBlob instanceof File) && /^image\/(webp|jpeg)$/.test(fileOrBlob.type) ? fileOrBlob : await encode(fileOrBlob, kind);
+  const blob = !(fileOrBlob instanceof File) && /^image\/(webp|jpeg)$/.test(fileOrBlob.type) ? fileOrBlob : await prepare(fileOrBlob, kind);
   if (blob.size > LIMITS.file) throw new Error('이미지가 너무 커요. 더 작은 이미지를 써주세요.');
-  const path = `${roomId}/${crypto.randomUUID()}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+  const path = `${roomId}/${crypto.randomUUID()}.${extOf(blob.type)}`;
   const { error } = await store.sb.storage.from(ROOM_BUCKET).upload(path, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
   if (error) {
     if (/row-level security|policy|quota|exceed/i.test(error.message)) throw new Error('이 작업실의 사진 공간(50MB)이 가득 찼어요. 안 쓰는 사진을 지워 주세요.');
