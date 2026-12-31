@@ -1,4 +1,4 @@
-// 페어 폴더 + 페어틀
+// 캐릭터 폴더 + 페어틀
 import { all, get, update, inFolder } from '../store.js';
 import { imgAttrs, folderIcon, icon, esc, TYPES, emptyState, modal, toast, confirmBox, pickFile, $ } from '../ui.js';
 import { saveImage } from '../images.js';
@@ -22,7 +22,7 @@ const PAIRTLE_PRESETS = {
 export function renderList(root) {
   const fs = all('folder');
   root.innerHTML = `
-    ${pageHead('folder-heart', '페어 폴더', '페어·CP·작품·AU별로 폴더를 만들어 캐릭터, 세계관, 연성, 플롯, 메모를 모아봐요.', `<button class="btn primary" id="new">${icon('folder-plus', 18)} 새 폴더</button>`, 'folder')}
+    ${pageHead('folder-heart', '캐릭터 폴더', '캐릭터·페어(CP)·세계관·작품 등 원하는 단위로 폴더를 만들어 캐릭터, 세계관, 연성, 플롯, 메모를 모아봐요.', `<button class="btn primary" id="new">${icon('folder-plus', 18)} 새 폴더</button>`, 'folder')}
     ${fs.length ? `<div class="folder-grid">${fs.map((f) => {
       const n = inFolder(f.id).length;
       return `<a class="folder-card" href="#/folder/${f.id}" style="--c:${f.data.color || '#ccc'}">
@@ -32,7 +32,7 @@ export function renderList(root) {
         <p>${esc(f.data.desc || '')}</p>
         <div class="fc-stats">${['character', 'world', 'story', 'plot', 'memo'].map((t) => { const c = inFolder(f.id, t).length; return c ? `<span title="${TYPES[t].label}">${icon(TYPES[t].icon, 13)} ${c}</span>` : ''; }).join('')}${(f.data.photos || []).length ? `<span title="사진">${icon('images', 13)} ${f.data.photos.length}</span>` : ''}${(f.data.wishes || []).length ? `<span title="커미션">${icon('gift', 13)} ${f.data.wishes.length}</span>` : ''}${n || (f.data.photos || []).length || (f.data.wishes || []).length ? '' : '<span class="muted">비어 있음</span>'}</div>
       </a>`;
-    }).join('')}</div>` : emptyState('folder-heart', '아직 페어 폴더가 없어요', '최애 페어 이름으로 첫 폴더를 만들어보세요!', `<button class="btn primary" id="new2">${icon('folder-plus', 18)} 폴더 만들기</button>`)}`;
+    }).join('')}</div>` : emptyState('folder-heart', '아직 캐릭터 폴더가 없어요', '최애 캐릭터나 페어, 세계관 이름으로 첫 폴더를 만들어보세요!', `<button class="btn primary" id="new2">${icon('folder-plus', 18)} 폴더 만들기</button>`)}`;
   root.querySelectorAll('#new,#new2').forEach((b) => (b.onclick = async () => { const f = await newFolderDialog(); if (f) location.hash = `#/folder/${f.id}`; }));
 }
 
@@ -40,7 +40,8 @@ export function renderFolder(root, id, q) {
   const f = get(id);
   if (!f || f.type !== 'folder') { root.innerHTML = emptyState('folder-x', '폴더를 찾을 수 없어요', ''); return; }
   const d = f.data;
-  const tab = q.get('tab') || 'pair';
+  // 멤버 없는 폴더(세계관·작품 단위)는 페어틀 대신 캐릭터 탭부터
+  const tab = q.get('tab') || (membersOf(d).length || (d.pairtle || []).length ? 'pair' : 'character');
   const tabs = [['pair', 'heart-handshake', '페어틀'], ...['character', 'world', 'story', 'plot', 'ssul', 'memo'].map((t) => [t, TYPES[t].icon, `${TYPES[t].label} ${inFolder(id, t).length || ''}`]),
     ['photos', 'images', `사진 ${photoCount(d, id) || ''}`], ['wish', 'gift', `커미션 ${(d.wishes || []).length || ''}`]];
 
