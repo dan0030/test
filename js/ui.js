@@ -194,7 +194,7 @@ export function download(name, content, mime = 'text/plain') {
 export function safeName(s) { return (s || 'o-note').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60); }
 
 export const TYPES = {
-  folder: { label: '페어 폴더', icon: 'folder-heart', desc: '페어·CP별로 모든 자료를 묶어 봐요' },
+  folder: { label: '캐릭터 폴더', icon: 'folder-heart', desc: '캐릭터·페어·세계관별로 모든 자료를 묶어 봐요' },
   character: { label: '캐릭터', icon: 'contact', desc: '위키형 캐릭터 프로필' },
   world: { label: '세계관', icon: 'globe', desc: '지역·세력·용어 등 설정 문서' },
   story: { label: '연성', icon: 'book-open', desc: '회차별 글 쓰기와 E북 보기' },
@@ -211,7 +211,7 @@ export function emptyState(ic, title, desc, btn = '') {
   return `<div class="empty">${icon(ic, 40)}<h3>${esc(title)}</h3><p>${esc(desc)}</p>${btn}</div>`;
 }
 
-// 페어 폴더 아이콘: 업로드한 이미지 > 직접 입력/선택한 이모지
+// 캐릭터 폴더 아이콘: 업로드한 이미지 > 직접 입력/선택한 이모지
 export function folderIcon(d, fallback = '💞', inlineStyle = '') {
   if (d && d.iconImg && (isRef(d.iconImg) || /^data:image\/(png|jpe?g|webp|gif);base64,/.test(d.iconImg))) {
     return `<img class="f-ico" ${imgAttrs(d.iconImg)} alt="" ${inlineStyle ? `style="${inlineStyle}"` : ''}>`;

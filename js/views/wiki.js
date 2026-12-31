@@ -1187,7 +1187,7 @@ export function renderEdit(root, id) {
     side.innerHTML = `
       <div class="panel"><h4>${icon('shapes', 15)} O-note 분류</h4>
         <div class="row-inline"><select class="input" id="m-cat"><option value="">미분류</option>${cats.map((c) => `<option ${d.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><button class="btn ghost sm" id="m-catm">${icon('settings-2', 14)}<span>관리</span></button></div></div>
-      <div class="panel"><h4>${icon('folder-heart', 15)} 페어 폴더 · 태그</h4>${folderPicker(it)}${tagInput(it)}</div>
+      <div class="panel"><h4>${icon('folder-heart', 15)} 캐릭터 폴더 · 태그</h4>${folderPicker(it)}${tagInput(it)}</div>
       <div class="panel"><h4>${icon('tags', 15)} 위키 분류 표시</h4>
         <p class="muted small">위키 문서 맨 위에 '분류: ○○'로 표시돼요.</p>
         <div class="tags" id="m-wcats">${(model.categories || []).map((c, i) => `<span class="chip">${esc(c)}<button data-wc="${i}" aria-label="삭제">×</button></span>`).join('')}<input class="tag-in" placeholder="분류 + Enter" maxlength="30"></div></div>

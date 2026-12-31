@@ -1,7 +1,7 @@
-// 공동작업실 안의 페어 폴더
-// - 작업실 안에 페어 폴더를 여러 개 만들거나, 내 페어 폴더를 통째로 복사해 불러옴
+// 공동작업실 안의 캐릭터 폴더
+// - 작업실 안에 캐릭터 폴더를 여러 개 만들거나, 내 캐릭터 폴더를 통째로 복사해 불러옴
 // - 폴더 안: 캐릭터·세계관·연성·플롯·썰·메모 글(작업실 글) + 사진 + 커미션
-//   사진·커미션은 개인 페어 폴더 화면(folder-extras.js)을 그대로 쓰고, 저장만 작업실 서버로 보냄
+//   사진·커미션은 개인 캐릭터 폴더 화면(folder-extras.js)을 그대로 쓰고, 저장만 작업실 서버로 보냄
 // - 불러오기는 언제나 '복사본'. 개인 작업실 원본은 그대로이고, 다른 참여자에게는 불러온 것만 보임
 import { store, all, inFolder } from '../store.js';
 import { icon, esc, modal, toast, TYPES, isRef, htmlToText, debounce, emptyState, folderIcon, timeAgo, confirmBox, bgAttrs } from '../ui.js';
@@ -21,7 +21,7 @@ const DOC_TABS = ['character', 'world', 'story', 'plot', 'ssul', 'memo'];
 const roomRefs = (v) => new Set(JSON.stringify(v || {}).match(/rimg:[\w-]+\/[\w.-]+/g) || []);
 const ERR = {
   room_folder_too_big: '폴더 자료가 너무 커요. 사진은 올리기로 넣고, 오래된 항목을 정리해 주세요.',
-  room_folder_limit: '작업실 하나에 페어 폴더는 50개까지 만들 수 있어요.',
+  room_folder_limit: '작업실 하나에 캐릭터 폴더는 50개까지 만들 수 있어요.',
   room_folder_not_found: '폴더를 찾을 수 없어요. 다른 참여자가 지웠을 수 있어요.',
   room_not_member: '이 작업실에 참여하고 있지 않아요.',
   room_no_edit: '폴더를 만든 사람이나 작업실 주인만 지울 수 있어요.',
@@ -73,19 +73,19 @@ function folderObj(roomId, r) {
   return f;
 }
 
-// 폴더 만들기·고치기 창 (개인 페어 폴더와 같은 창)
+// 폴더 만들기·고치기 창 (개인 캐릭터 폴더와 같은 창)
 const folderForm = (roomId, f = null) => newFolderDialog(f, { raw: true, saveIcon: (file) => saveRoomImage(roomId, file, 'icon') });
 const pick = (d) => Object.fromEntries(FOLDER_KEYS.filter((k) => k in d).map((k) => [k, d[k]]));
 
-// ---------------- 작업실의 '페어 폴더' 탭: 폴더 목록 ----------------
+// ---------------- 작업실의 '캐릭터 폴더' 탭: 폴더 목록 ----------------
 export async function renderRoomFolders(body, room, ctx) {
   body.innerHTML = '<p class="muted">불러오는 중…</p>';
   let list;
   try { list = await rpc('room_pfolders', { p_room: room.id }); } catch (e) { body.innerHTML = emptyState('cloud-off', '폴더를 불러오지 못했어요', errMsg(e)); return; }
   if (!ctx.alive) return;
   const btns = `<button type="button" class="btn primary" data-new>${icon('folder-plus', 18)} 새 폴더</button>
-    <button type="button" class="btn ghost" data-imp>${icon('download', 18)} 내 페어 폴더 불러오기</button>`;
-  // 개인 페어 폴더 목록과 같은 카드
+    <button type="button" class="btn ghost" data-imp>${icon('download', 18)} 내 캐릭터 폴더 불러오기</button>`;
+  // 개인 캐릭터 폴더 목록과 같은 카드
   const stats = (r) => {
     const c = r.counts || {};
     const n = DOC_TABS.reduce((x, t) => x + (+c[t] || 0), 0);
@@ -106,7 +106,7 @@ export async function renderRoomFolders(body, room, ctx) {
         <div class="fc-stats">${stats(r)}</div>
       </a>`;
   }).join('')}</div>`
-    : emptyState('folder-heart', '아직 페어 폴더가 없어요', '새 폴더를 만들거나, 내 개인 작업실의 페어 폴더를 복사해 불러와 보세요.')}`;
+    : emptyState('folder-heart', '아직 캐릭터 폴더가 없어요', '새 폴더를 만들거나, 내 개인 작업실의 캐릭터 폴더를 복사해 불러와 보세요.')}`;
   body.querySelector('[data-new]').onclick = async () => {
     const res = await folderForm(room.id);
     if (!res) return;
@@ -246,7 +246,7 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
   const list = posts.filter((p) => p.kind === kind);
   const btns = canEdit ? `<button type="button" class="btn primary" data-add>${icon('plus', 18)} 이 폴더에 ${esc(t.label)} 추가</button>
     <button type="button" class="btn ghost" data-imp>${icon('download', 18)} 내 글 불러오기</button>` : '';
-  // 개인 페어 폴더의 문서 카드와 같은 모양
+  // 개인 캐릭터 폴더의 문서 카드와 같은 모양
   const card = (p) => {
     const locked = p.visibility === 'password' && !p.mine;
     return `<a class="card item-card" href="#/room/${esc(roomId)}/${EDITOR_KINDS.includes(kind) ? 'd' : 'p'}/${esc(p.id)}">
@@ -289,7 +289,7 @@ function docTab(body, roomId, f, kind, posts, canEdit, reload) {
 // (DOMParser 문서는 화면에 붙지 않아 스크립트가 실행되지 않음)
 const unent = (s) => (s && s.includes('&') ? new DOMParser().parseFromString(s, 'text/html').documentElement.textContent : s || '');
 
-// 메모: 개인 페어 폴더의 메모 탭과 같은 포스트잇 모양 (색은 글마다 정해진 색)
+// 메모: 개인 캐릭터 폴더의 메모 탭과 같은 포스트잇 모양 (색은 글마다 정해진 색)
 const MEMO_COLORS = ['#fff7c2', '#ffe0e6', '#dff5d8', '#dbeeff', '#ece2ff', '#ffe6cc', '#f1f1f1'];
 const memoColor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) | 0; return MEMO_COLORS[Math.abs(h) % MEMO_COLORS.length]; };
 const isTouch = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -522,14 +522,14 @@ export async function importDialog(roomId, f, kind) {
   return made;
 }
 
-// 작업실 '페어 폴더' 탭에서: 내 페어 폴더 하나를 통째로 복사 → 새 폴더 id
+// 작업실 '캐릭터 폴더' 탭에서: 내 캐릭터 폴더 하나를 통째로 복사 → 새 폴더 id
 export async function importFolderDialog(roomId) {
   if (store.locked) { toast('보안 금고가 잠겨 있어요. 먼저 잠금을 풀어 주세요.', 'error'); return null; }
   const folders = all('folder');
-  if (!folders.length) { toast('개인 작업실에 페어 폴더가 없어요', 'error'); return null; }
+  if (!folders.length) { toast('개인 작업실에 캐릭터 폴더가 없어요', 'error'); return null; }
   const count = (fo) => inFolder(fo.id).filter((i) => IMPORT_TYPES.includes(i.type)).length;
   const v = await modal({
-    title: '내 페어 폴더 불러오기',
+    title: '내 캐릭터 폴더 불러오기',
     wide: true,
     body: `<div class="form">
       <p class="muted small">${icon('copy', 13)} 고른 폴더의 <b>복사본</b>을 이 작업실에 만들어요. 폴더 이름·멤버·색과 폴더 안의 캐릭터·세계관·연성·플롯·썰·메모가 함께 복사돼요. 개인 폴더의 사진 모음은 복사하지 않고, 문서 안에 쓰인 사진만 문서와 함께 옮겨져요. 개인 작업실의 원본은 그대로예요.</p>
@@ -566,7 +566,7 @@ export async function importFolderDialog(roomId) {
 }
 
 // ---------------- 작업실 공동 사진 탭 ----------------
-// 개인 페어 폴더의 사진 화면(folder-extras.js)을 그대로 쓰고, 저장만 작업실 공동 사진으로
+// 개인 캐릭터 폴더의 사진 화면(folder-extras.js)을 그대로 쓰고, 저장만 작업실 공동 사진으로
 
 export async function renderRoomPhotos(body, room, ctx) {
   body.innerHTML = '<p class="muted">불러오는 중…</p>';

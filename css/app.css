@@ -1066,7 +1066,7 @@ a.stat { color: var(--accent-ink); }
 .help-more { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .help-more .fchip { font-size: 12px; padding: 4px 10px; }
 
-/* ---------- 페어 폴더: 사진 탭 ---------- */
+/* ---------- 캐릭터 폴더: 사진 탭 ---------- */
 .ph-tools { align-items: center; }
 .ph-tools .ph-seg { margin-left: auto; }
 .ph-grid { columns: 4 200px; column-gap: 12px; }
@@ -1083,7 +1083,7 @@ a.stat { color: var(--accent-ink); }
 .lb-foot .input { flex: 1; min-width: 180px; }
 .lb-foot .muted { flex: 1; }
 
-/* ---------- 페어 폴더: 커미션 위시리스트 ---------- */
+/* ---------- 캐릭터 폴더: 커미션 위시리스트 ---------- */
 .wish-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .wish { display: flex; flex-direction: column; overflow: hidden; }
 .wish.is-done { opacity: .75; }

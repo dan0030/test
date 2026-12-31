@@ -339,7 +339,7 @@ export async function saveRoomImage(roomId, fileOrBlob, kind = 'content') {
   blobs.set(ref, blob);
   return ref;
 }
-// 내 사진(oimg)을 작업실 사진(rimg)으로 복사 (개인 글 불러오기·페어 폴더 사진 가져오기)
+// 내 사진(oimg)을 작업실 사진(rimg)으로 복사 (개인 글 불러오기·캐릭터 폴더 사진 가져오기)
 export async function copyToRoom(roomId, ref) {
   if (!isRef(ref) || ref.startsWith(`rimg:${roomId}/`)) return ref;
   const blob = await refBlob(ref);
